@@ -1,0 +1,19 @@
+Copyright (c) 2026 Ahsanul Haque. All rights reserved.
+
+This software (Control Duty Report) and its source code are the property of
+Ahsanul Haque.
+
+Permitted: using the app free of charge through its official link
+https://ahsanul-haque-mfg.github.io/night-duty-report/
+
+Not permitted without prior written permission from the copyright holder:
+copying, modifying, redistributing, rebranding, hosting elsewhere, or selling
+this software or any part of its source code, in original or modified form.
+
+The source code is publicly visible for transparency only. Public visibility
+does not grant any license.
+
+Third-party libraries in the vendor/ folder (ExcelJS, heic2any) remain under
+their own open-source licenses.
+
+For permission or suggestions: +880 1844-665035

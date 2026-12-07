@@ -30,6 +30,7 @@ window.APP_CONFIG = {
     phone: "+880 1844-665035",     // "" = hide Call and WhatsApp buttons
     whatsapp: true,                // show WhatsApp button for the same number
     email: "",                     // e.g. "name@company.com"; "" = hide
+    copyright: "© 2026 Ahsanul Haque. All rights reserved.",  // shown in the About card only, never in the Excel report
     showFooter: true               // show "Designed & Developed by" at the bottom of the app
   },
 

@@ -767,6 +767,7 @@
         (ph && CR.whatsapp ? `<a class="cbtn wa" href="https://wa.me/${digits}?text=${subj}" target="_blank" rel="noopener">WhatsApp ${esc(ph)}</a>` : "") +
         (em ? `<a class="cbtn" href="mailto:${encodeURIComponent(em)}?subject=${subj}">✉ ${esc(em)}</a>` : "") + `</div>`;
     }
+    if (CR.copyright) h += `<div class="copy">${esc(CR.copyright)}</div>`;
     return h;
   }
   function openCard() {

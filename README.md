@@ -21,3 +21,7 @@ Building cell is merged across all its findings. A4 portrait, fit to width.
 
 ## Install on phone
 Open the link in Chrome (Android) or Safari (iPhone) > menu > "Add to Home Screen".
+
+## License
+© 2026 Ahsanul Haque. All rights reserved. Free to use through the official link only.
+Copying, modifying, rebranding or selling the code is not permitted without written permission. See [LICENSE](LICENSE).
