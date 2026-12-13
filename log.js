@@ -1,39 +1,108 @@
-/* Usage record and Gemba findings record, sent to the Google Sheet (Project Tracker).
-   - Only runs when config.js has a logUrl (the Google Sheet's web-app address). Empty = off.
-   - Never blocks or breaks the page: rows wait in a small queue on the phone and are sent
+/* User ID gate, usage record and Gemba findings record (Google Sheet, Project Tracker).
+   - Everything here runs only when config.js has a logUrl (the sheet's web-app address). Empty = off,
+     and the page works exactly as before, with no ID screen.
+   - User ID: asked once per phone, checked against the "Users" tab. Checked again on every open
+     while online; if the admin sets Active = No, the page shows a short message and stops.
+     No internet: the phone keeps working with the ID it already has.
+   - Records never block or break the page: rows wait in a small queue on the phone and are sent
      in the background; if the phone is offline they go the next time it is online.
-   - Sends only what the report already shows (name typed on the page, area, counts, finding text).
-     No photos, videos, phone numbers or emails. */
+   - Sends only what the report already shows (ID, name, area, counts, finding text).
+     No photos, videos, phone numbers or emails.
+   Limit: this is a public web page, so the ID screen is a gate, not a vault. It stops casual use
+   and shows who uses it; it cannot stop a skilled person who copies the page's code. */
 (function () {
   "use strict";
   const URL_ = (window.APP_CONFIG || {}).logUrl || "";
-  const QKEY = "ndr-logq", MAX = 200;
-  const read = () => { try { return JSON.parse(localStorage.getItem(QKEY) || "[]"); } catch (e) { return []; } };
-  const write = (q) => { try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-MAX))); } catch (e) { /* storage blocked */ } };
-  let sending = false;
+  const QKEY = "ndr-logq", UKEY = "ndr-uid", MAX = 200;
+  const $ = (id) => document.getElementById(id);
+  const getJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") || d; } catch (e) { return d; } };
+  const setJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } };
 
+  // ---------------- Queue to the sheet ----------------
+  let sending = false;
   async function flush() {
     if (!URL_ || sending || !navigator.onLine) return;
     sending = true;
     try {
-      let q = read();
+      let q = getJ(QKEY, []);
       while (q.length) {
-        const item = q[0];
         // text/plain + no-cors: a "simple" request, so the Google web app accepts it without a preflight
-        await fetch(URL_, { method: "POST", mode: "no-cors", body: JSON.stringify(item) });
-        q = read(); q.shift(); write(q); // sent: drop it (fetch only fails when there is no network)
+        await fetch(URL_, { method: "POST", mode: "no-cors", body: JSON.stringify(q[0]) });
+        q = getJ(QKEY, []); q.shift(); setJ(QKEY, q.slice(-MAX)); // sent: drop it (fetch only fails with no network)
       }
     } catch (e) { /* offline or blocked: keep the queue, try again later */ }
     sending = false;
   }
   function push(item) {
     if (!URL_) return;
-    try { const q = read(); q.push(item); write(q); setTimeout(flush, 0); } catch (e) { /* never break the page */ }
+    try { const q = getJ(QKEY, []); q.push(item); setJ(QKEY, q.slice(-MAX)); setTimeout(flush, 0); } catch (e) { /* never break the page */ }
   }
+
+  // ---------------- User ID gate ----------------
+  const me = () => getJ(UKEY, null); // { id, name, company, area, findings, owners } or { id, blocked: true }
+  function fillOwners(u) {
+    const dl = $("ownerList"); if (!dl) return;
+    dl.innerHTML = "";
+    for (const n of (u && u.owners) || []) { const o = document.createElement("option"); o.value = n; dl.appendChild(o); }
+  }
+  function showGate(msg, blocked) {
+    $("gate").classList.remove("hidden");
+    $("gateT").textContent = blocked ? "Access is off" : "Enter your User ID";
+    $("gateSub").textContent = blocked ? "Your ID is switched off. Please contact the admin."
+      : "Ask your admin for your ID. You enter it only once on this phone.";
+    $("gateId").classList.toggle("hidden", !!blocked);
+    $("gateGo").textContent = blocked ? "Try again" : "Start";
+    $("gateMsg").textContent = msg || "";
+  }
+  const hideGate = () => $("gate").classList.add("hidden");
+  async function check(id) {
+    const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}`, { cache: "no-store" });
+    return r.json();
+  }
+  function accept(a) {
+    const u = { id: a.id, name: a.name || "", company: a.company || "", area: a.area || "",
+      findings: !!a.findings, owners: a.owners || [] };
+    setJ(UKEY, u); fillOwners(u); return u;
+  }
+  async function start() {
+    const btn = $("gateGo"), u = me();
+    const id = (u && u.blocked ? u.id : $("gateId").value).trim().toUpperCase();
+    if (!id) { $("gateMsg").textContent = "Type your User ID."; return; }
+    if (!navigator.onLine) { $("gateMsg").textContent = "Internet is needed for this step. Connect and tap again."; return; }
+    btn.disabled = true; $("gateMsg").textContent = "Checking...";
+    try {
+      const a = await check(id);
+      if (a.ok) { accept(a); hideGate(); }
+      else if (a.reason === "inactive") { setJ(UKEY, { id, blocked: true }); showGate("Still switched off.", true); }
+      else if (a.reason === "unknown") { localStorage.removeItem(UKEY); showGate("This ID is not on the list. Check it with the admin."); }
+      else $("gateMsg").textContent = "Could not check now. Try again in a minute.";
+    } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
+    btn.disabled = false;
+  }
+  async function recheck() { // background re-check on every open while online
+    const u = me(); if (!URL_ || !u || !navigator.onLine) return;
+    try {
+      const a = await check(u.id);
+      if (a.ok) { accept(a); if (u.blocked) hideGate(); }
+      else if (a.reason === "inactive") { setJ(UKEY, { id: u.id, blocked: true }); showGate("", true); }
+      else if (a.reason === "unknown") { localStorage.removeItem(UKEY); showGate("Your ID is no longer on the list. Check it with the admin."); }
+    } catch (e) { /* no answer: keep working with the saved ID */ }
+  }
+  function initGate() {
+    if (!URL_ || !$("gate")) return;
+    $("gateGo").addEventListener("click", start);
+    $("gateId").addEventListener("keydown", (e) => { if (e.key === "Enter") start(); });
+    const u = me();
+    if (!u) showGate(navigator.onLine ? "" : "Internet is needed the first time. Connect and tap Start.");
+    else if (u.blocked) showGate("", true);
+    else fillOwners(u);
+    recheck();
+  }
+
   function who(fallback) {
-    let p = null; try { p = JSON.parse(localStorage.getItem("ndr-profile") || "null"); } catch (e) { /* none */ }
-    if (p && p.name) return { user: p.name, role: p.designation || "" };
-    return { user: String(fallback || "").replace(/\s*\(.*\)\s*$/, ""), role: "" };
+    const u = me() || {}, p = getJ("ndr-profile", null) || {};
+    const name = u.name || p.name || String(fallback || "").replace(/\s*\(.*\)\s*$/, "");
+    return { uid: u.blocked ? "" : (u.id || ""), user: name, role: u.area || p.designation || "" };
   }
 
   window.NDR_LOG = {
@@ -42,12 +111,17 @@
     usage({ module, nameOnPage, area, action, items, remarks }) {
       const w = who(nameOnPage);
       push({ type: "usage", rows: [{ at: new Date().toISOString(), tool: "Factory Report Page", module, mode: "Page",
-        user: w.user, role: w.role, area: area || "", action, items: items || 0, remarks: remarks || "" }] });
+        uid: w.uid, user: w.user, role: w.role, area: area || "", action, items: items || 0, remarks: remarks || "" }] });
     },
-    // Gemba findings for the follow-up record (one row per finding; same ID updates the same row)
-    findings(rows) { if (rows && rows.length) push({ type: "findings", rows }); },
+    // Gemba findings for the follow-up record (one row per finding; same ID updates the same row).
+    // Sent only for IDs with "Send Findings" = Yes; the sheet checks this again.
+    findings(rows) {
+      const u = me(); if (!rows || !rows.length || !u || !u.findings) return;
+      push({ type: "findings", rows: rows.map((r) => ({ ...r, uid: u.id })) });
+    },
     flush
   };
-  window.addEventListener("online", flush);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initGate); else initGate();
+  window.addEventListener("online", () => { flush(); recheck(); });
   setTimeout(flush, 3000);
 })();

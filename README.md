@@ -34,6 +34,16 @@ One-time setup (sheet owner): open the sheet on a computer, Extensions > Apps Sc
 then put the web-app address in `logUrl`. Other tools (e.g. Prism on Telegram/Web) can post usage
 rows to the same address with the format at the top of `Code.gs`.
 
+### User IDs
+With `logUrl` set, each phone is asked once for a User ID. The admin keeps the list in the **Users**
+tab (User ID, Name, Company, Area / Role, Active, Send Findings). Active = No stops that phone the
+next time it opens with internet. Send Findings = No: that user's reports are counted in the Usage
+Log, but their findings do not go to Gemba Findings. The Owner box on a finding suggests active
+names from the same company (typing any name still works).
+Give IDs a few random digits (e.g. SH-4821, not SH-001) so they cannot be guessed.
+Limit: this is a public web page. The ID screen is a gate, not a vault: it stops casual use and shows
+who uses the page, but a skilled person can copy the code. Nothing secret is kept in the page.
+
 ## Gemba finding IDs and categories
 Each finding gets a fixed ID such as `GW-261213-0931-01` (walk date, start time, number), shown in
 the report and used in the sheet. Users can add their own categories with **+ Category**

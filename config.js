@@ -9,7 +9,8 @@ window.APP_CONFIG = {
   companyName: "", // optional, shown above the title in Excel
 
   // Google Sheet record (Project Tracker > Usage Log and Gemba Findings tabs).
-  // Paste the web-app address of the sheet's script here. "" = off (the page works the same).
+  // Paste the web-app address of the sheet's script here. "" = off (the page works the same, no User ID screen).
+  // When set, the page asks each phone once for a User ID from the sheet's "Users" tab.
   logUrl: "",
 
   // Photos placed side by side in one Excel row. Extra photos go to the next row.

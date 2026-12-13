@@ -162,9 +162,26 @@
   details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   details.more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--brand-2); padding: 6px 0; }
   #xDialog .thumbs .t { width: 80px; height: 80px; }
+  #gate { position: fixed; inset: 0; z-index: 50; background: var(--brand); display: flex;
+    align-items: center; justify-content: center; padding: 20px; }
+  #gate .box { background: #fff; border-radius: 14px; padding: 22px 18px; width: 100%; max-width: 360px; }
+  #gate h2 { margin: 0 0 4px; font-size: 18px; color: var(--brand); }
+  #gate p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  #gate input { width: 100%; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; }
+  #gateMsg { min-height: 18px; font-size: 13px; color: var(--danger); margin-top: 8px; }
 </style>
 </head>
 <body>
+<div id="gate" class="hidden" role="dialog" aria-modal="true" aria-labelledby="gateT">
+  <div class="box">
+    <h2 id="gateT">Enter your User ID</h2>
+    <p id="gateSub">Ask your admin for your ID. You enter it only once on this phone.</p>
+    <input id="gateId" type="text" autocomplete="off" autocapitalize="characters" placeholder="e.g. SH-4821">
+    <button type="button" id="gateGo" class="btn btn-primary btn-block">Start</button>
+    <div id="gateMsg" aria-live="polite"></div>
+  </div>
+</div>
+<datalist id="ownerList"></datalist>
 <header id="hdr">
   <h1 id="hTitle">Control Duty Report</h1>
   <div class="sub" id="hSub">Night surveillance · Safety · Security · Housekeeping</div>
@@ -304,7 +321,7 @@
       <summary>Action / owner / due date (optional)</summary>
       <label for="x_action">Action</label><input id="x_action" type="text">
       <div class="row">
-        <div><label for="x_owner">Owner</label><input id="x_owner" type="text" placeholder="Name / dept"></div>
+        <div><label for="x_owner">Owner</label><input id="x_owner" type="text" list="ownerList" placeholder="Pick a name or type"></div>
         <div><label for="x_due">Due date</label><input id="x_due" type="date"></div>
       </div>
     </details>
@@ -446,11 +463,11 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=22"></script>
+<script src="config.js?v=23"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=22"></script>
-<script src="log.js?v=22"></script>
-<script src="app.js?v=22"></script>
-<script src="gemba.js?v=22"></script>
+<script src="media.js?v=23"></script>
+<script src="log.js?v=23"></script>
+<script src="app.js?v=23"></script>
+<script src="gemba.js?v=23"></script>
 </body>
 </html>
