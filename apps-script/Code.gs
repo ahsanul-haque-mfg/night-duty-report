@@ -101,6 +101,7 @@ function doPost(e) {
     if (body.type === 'usage') addUsage_(u, rows);
     if (body.type === 'findings') upsertFindings_(u, rows);
     if (body.type === 'feedback') feedback_(u, rows);
+    if (body.type === 'photo') usersSheet_().getRange(u.row, U.photo).setValue(pic_(body.photo));   // own profile photo
     return ContentService.createTextOutput('ok');
   } catch (err) {
     return ContentService.createTextOutput('error');
@@ -118,6 +119,8 @@ function when_(v) { var d = new Date(v); return isNaN(d) ? new Date() : d; }
 function yes_(v) { return String(v).trim().toLowerCase() === 'yes'; }
 function key_(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
 function mail_(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
+// Profile photo: a web link, or a small square picture made on the phone (about 5 KB of text). Anything else = none.
+function pic_(v) { v = String(v || '').trim(); return url_(v) || (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) && v.length < 15000 ? v : ''); }
 function url_(v) { v = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(v) && v.length < 600 ? v : ''; }
 
 // ---------------- Users ----------------
@@ -134,7 +137,7 @@ function users_() {
         roles: rs, role: rs[rs.length - 1], admin: rs.indexOf('Admin') >= 0, owner: rs.indexOf('Owner') >= 0,
         catsText: txt_(r[U.cats - 1]),
         cats: txt_(r[U.cats - 1]).split(',').map(function (c) { return c.trim().toLowerCase(); }).filter(String),
-        active: yes_(r[U.active - 1]), findings: rs.indexOf('Walker') >= 0 && String(r[U.send - 1]).trim().toLowerCase() !== 'no', photo: url_(r[U.photo - 1]),
+        active: yes_(r[U.active - 1]), findings: rs.indexOf('Walker') >= 0 && String(r[U.send - 1]).trim().toLowerCase() !== 'no', photo: pic_(r[U.photo - 1]),
         used: r[U.used - 1], sess: String(r[U.sess - 1] || ''), pin: String(r[U.pin - 1] || '') };
     })
     .filter(function (u) { return u.id; });
@@ -276,7 +279,7 @@ function saveUser_(admin, d) {
     txt_(d.cats).slice(0, 200), active ? 'Yes' : 'No', send ? 'Yes' : 'No'];
   if (u) {
     sh.getRange(u.row, U.email, 1, vals.length).setValues([vals]);
-    if (d.photo !== undefined) sh.getRange(u.row, U.photo).setValue(url_(d.photo));
+    if (d.photo !== undefined) sh.getRange(u.row, U.photo).setValue(pic_(d.photo));
     if (!active || pin) sh.getRange(u.row, U.sess).setValue('');   // switched off or PIN reset: sign out every phone
     if (pin) setPin_(u, pin, u.id !== admin.id);
   } else {
@@ -286,7 +289,7 @@ function saveUser_(admin, d) {
     var row = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW);
     room_(sh, row);
     sh.getRange(row, U.id, 1, vals.length + 1).setValues([[id].concat(vals)]);
-    sh.getRange(row, U.photo, 1, 2).setValues([[url_(d.photo), new Date()]]);
+    sh.getRange(row, U.photo, 1, 2).setValues([[pic_(d.photo), new Date()]]);
     setPin_({ row: row, id: id }, pin, true);
   }
   MEMO = {};

@@ -16,6 +16,7 @@
   const units = () => sets.filter((s) => s.type === "Unit");
   const activeUnits = () => units().filter((s) => s.active).map((s) => s.name);
   const low = (v) => String(v || "").toLowerCase();
+  const OWN = "(photo from their phone)";   // shown in place of a phone photo; clear the box to remove it
 
   // ---------------- Tab shows only for Admin ----------------
   const showTab = () => $("tabUsers").classList.toggle("hidden", !L.has("Admin"));
@@ -172,7 +173,7 @@
     if (!u && list.length === 1) $("u_bu").value = list[0];
     const rs = u ? u.roles : ["Walker"];
     for (const b of document.querySelectorAll("#u_role [data-role]")) b.setAttribute("aria-pressed", rs.includes(b.dataset.role));
-    $("u_area").value = u ? u.area : ""; $("u_photo").value = u ? u.photo : "";
+    $("u_area").value = u ? u.area : ""; $("u_photo").value = u ? (/^data:/.test(u.photo) ? OWN : u.photo) : "";
     $("u_active").checked = u ? u.active : true;
     $("uErr").textContent = "";
     if (!list.length) { $("u_newBu").classList.remove("hidden"); $("u_newBuName").value = ""; }
@@ -220,7 +221,7 @@
   $("uSave").addEventListener("click", async () => {
     const roles = [...document.querySelectorAll('#u_role [aria-pressed="true"]')].map((b) => b.dataset.role);
     const d = userData(editing || { cats: "" }, { id: editing ? editing.id : "", email: $("u_email").value.trim(), name: $("u_name").value.trim(),
-      bu: $("u_bu").value, area: $("u_area").value.trim(), roles, active: $("u_active").checked, photo: $("u_photo").value.trim() });
+      bu: $("u_bu").value, area: $("u_area").value.trim(), roles, active: $("u_active").checked, photo: $("u_photo").value.trim() === OWN && editing ? editing.photo : $("u_photo").value.trim() });
     if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ($("uErr").textContent = "Email looks wrong (or leave it empty).");
     const pin = $("u_pin").value.trim();
     if (!editing && !pin) return ($("uErr").textContent = "Give a starting PIN (4 to 8 digits).");

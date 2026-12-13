@@ -153,13 +153,48 @@
     let wantPin = false;
     const p = window.NDR_UI.ask({ title: "Signed in", ok: "Sign out",
       message: `<b>${esc(u.name)}</b> · ID ${esc(u.id)}${u.bu ? "<br>Business Unit: " + esc(u.bu) : ""}<br>Role: ${esc((u.roles || [u.role]).join(", "))}` +
-        `<br><button type="button" id="chgPin" class="pp-btn" style="margin-top:10px">Change my PIN</button>` });
+        `<br><button type="button" id="chgPhoto" class="pp-btn" style="margin-top:10px">Change my photo</button>` +
+        ` <button type="button" id="chgPin" class="pp-btn" style="margin-top:10px">Change my PIN</button>` });
     const b = $("chgPin"); if (b) b.onclick = () => { wantPin = true; $("askCancel").click(); };
+    const ph = $("chgPhoto"); if (ph) ph.onclick = () => { $("askCancel").click(); pickPhoto(); };
     const ok = await p;
     if (wantPin) return changePin();
     if (!ok) return;
     withSid({ act: "logout" }).catch(() => {});
     signedOut("");
+  }
+
+  // ---------------- Own profile photo: camera or gallery, cut to a square, made small, shown at once ----------------
+  function pickPhoto() {
+    const f = document.createElement("input"); f.type = "file"; f.accept = "image/*";
+    f.onchange = async () => {
+      const file = f.files && f.files[0]; if (!file) return;
+      const pic = await squarePic(file);
+      if (!pic) return window.NDR_UI.toast("Could not read the photo.");
+      const u = me(); if (!u) return;
+      u.photo = pic; setJ(UKEY, u); paintMe();
+      push({ type: "photo", photo: pic });
+      window.NDR_UI.toast("Photo changed ✓");
+    };
+    f.click();
+  }
+  async function squarePic(file) {   // middle square, 128 px, JPEG under ~12 KB of text
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+      const s = Math.min(img.naturalWidth, img.naturalHeight); if (!s) return "";
+      let side = 128, q = 0.75, out = "";
+      for (let k = 0; k < 5; k++) {
+        const c = document.createElement("canvas"); c.width = c.height = side;
+        const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, side, side);
+        x.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, side, side);
+        out = c.toDataURL("image/jpeg", q);
+        if (out.length < 12000) break;
+        side = Math.round(side * 0.85); q = Math.max(0.5, q - 0.1);
+      }
+      URL.revokeObjectURL(url);
+      return out.length < 12000 ? out : "";
+    } catch (e) { return ""; }
   }
 
   // ---------------- Avatars: photo link set by the Admin, or a coloured circle with initials ----------------
