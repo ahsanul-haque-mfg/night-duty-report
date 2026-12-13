@@ -1,6 +1,6 @@
 /* Admin screen - everything the Admin sets, from the phone. Shown only to people with the Admin role.
    Four parts, one tap apart:
-   - People: add a person by Gmail, pick their Business Unit and roles (one or more), switch them on / off.
+   - People: add a person (User ID + PIN), pick their Business Unit and roles (one or more), switch them on / off.
    - Units: the Business Units. People see and assign only inside their own unit.
    - Areas: shared areas for a unit (or all units). Every phone of that unit shows them in Gemba Walk.
    - Categories: shared categories, and who gets each category first in each unit (default owner).
@@ -23,17 +23,26 @@
   window.addEventListener("ndr-view", (e) => { if (e.detail === "users") load(); });
   showTab();
 
+  // Fast open: draw the last copy kept on this phone at once, then fetch fresh lists in the background.
+  const CACHE = "ndr-admin";
+  const keep = () => { try { localStorage.setItem(CACHE, JSON.stringify({ users, sets })); } catch (e) { /* full */ } };
+  try { const c = JSON.parse(localStorage.getItem(CACHE) || "null"); if (c) { users = c.users || []; sets = c.sets || []; } } catch (e) { /* bad copy */ }
+  let fetching = false;
   async function load(force) {
     if (!L.has("Admin")) { $("usMsg").textContent = "Only an Admin can open this screen."; return; }
-    if (loaded && !force) return paint();
-    if (!navigator.onLine) { $("usMsg").textContent = "Internet is needed for this screen."; return; }
-    $("usMsg").textContent = "Loading...";
+    const had = loaded || users.length || sets.length;
+    if (had) paint();
+    if ((loaded && !force) || fetching) return;
+    if (!navigator.onLine) { $("usMsg").textContent = had ? "Offline: showing the last copy." : "Internet is needed for this screen."; return; }
+    $("usMsg").textContent = had ? "Updating..." : "Loading...";
+    fetching = true;
     try {
-      const [a, b] = await Promise.all([L.users(), L.settings()]);
-      if (!a.ok || !b.ok) { $("usMsg").textContent = a.reason === "signin" || b.reason === "signin" ? "Please sign in again." : "Could not load. Try again."; return; }
-      users = a.users; sets = b.rows; loaded = true; $("usMsg").textContent = "";
+      const a = await L.admin();
+      if (!a.ok) { $("usMsg").textContent = a.reason === "signin" ? "Please sign in again." : "Could not load. Try again."; return; }
+      users = a.users; sets = a.rows; loaded = true; keep(); $("usMsg").textContent = "";
       paint();
-    } catch (e) { $("usMsg").textContent = "Could not reach the sheet. Check the internet."; }
+    } catch (e) { $("usMsg").textContent = had ? "Could not update. Showing the last copy." : "Could not reach the sheet. Check the internet."; }
+    finally { fetching = false; }
   }
 
   // ---------------- Drawing ----------------
@@ -106,12 +115,13 @@
   // ---------------- Saving ----------------
   async function save(fn, d, okMsg) {
     if (!navigator.onLine) { toast("Internet is needed to save."); return null; }
+    toast("Saving...");
     try {
       const a = await fn(d);
       if (!a.ok) { toast(a.reason === "signin" ? "Please sign in again." : (a.reason || "Could not save.")); return null; }
       if (a.users) users = a.users;
       if (a.rows) sets = a.rows;
-      toast(okMsg || "Saved ✓"); paint(); L.refresh(); return a;
+      keep(); toast(okMsg || "Saved ✓"); paint(); L.refresh(); return a;
     } catch (e) { toast("Could not reach the sheet. Try again."); return null; }
   }
   const userData = (u, ch) => ({ id: u.id, email: u.email, name: u.name, bu: u.bu, area: u.area, roles: u.roles,
@@ -194,7 +204,7 @@
       const a = await L.saveSetting({ type: "Unit", name, active: true });
       if (!a.ok) $("uErr").textContent = a.reason === "signin" ? "Please sign in again." : "Could not add: " + (a.reason || "unknown");
       else {
-        sets = a.rows || sets; paint();
+        sets = a.rows || sets; keep(); paint();
         fillBu(name); buPrev = name; $("u_newBu").classList.add("hidden");
         $("uErr").textContent = ""; toast(`Unit “${name}” added ✓`);
       }

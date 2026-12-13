@@ -34,17 +34,22 @@
     if (loading || Date.now() - lastLoad < 1500) return;
     lastLoad = Date.now();
     const u = me();
-    $("ofList").innerHTML = ""; $("ofKpi").innerHTML = "";
-    if (!u) { $("ofMsg").textContent = "Sign in first."; return; }
-    if (!navigator.onLine) { $("ofMsg").textContent = "Internet is needed to see your findings."; return; }
-    $("ofMsg").textContent = "Loading..."; loading = true;
+    if (!u) { $("ofList").innerHTML = ""; $("ofKpi").innerHTML = ""; $("ofMsg").textContent = "Sign in first."; return; }
+    // Fast open: show the last list kept on this phone at once, then fetch the fresh one.
+    const view = isAdmin() ? "all" : "mine", ck = "ndr-ofcache";
+    let had = false;
+    try { const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c && c.id === u.id && c.view === view) { rows = c.rows; had = true; paint(); } } catch (e) { /* bad copy */ }
+    if (!had) { $("ofList").innerHTML = ""; $("ofKpi").innerHTML = ""; }
+    if (!navigator.onLine) { $("ofMsg").textContent = had ? "Offline: showing the last copy." : "Internet is needed to see your findings."; return; }
+    $("ofMsg").textContent = had ? "Updating..." : "Loading..."; loading = true;
     try {
-      const a = await L.list(isAdmin() ? "all" : "mine");
+      const a = await L.list(view);
       if (!a.ok) { $("ofMsg").textContent = "Could not load (" + (a.reason || "error") + ")."; return; }
       rows = a.rows || [];
+      try { localStorage.setItem(ck, JSON.stringify({ id: u.id, view, rows })); } catch (e) { /* phone storage full: skip the copy */ }
       $("ofMsg").textContent = "";
       paint();
-    } catch (e) { $("ofMsg").textContent = "Could not reach the sheet. Check the internet and tap Refresh."; }
+    } catch (e) { $("ofMsg").textContent = had ? "Could not update. Showing the last copy." : "Could not reach the sheet. Check the internet and tap Refresh."; }
     finally { loading = false; }
   }
   function shown() {

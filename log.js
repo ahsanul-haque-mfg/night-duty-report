@@ -83,7 +83,7 @@
     setTimeout(() => $("gId").focus(), 50);
   }
   const hideGate = () => $("gate").classList.add("hidden");
-  function signedOut(msg) { try { localStorage.removeItem(UKEY); } catch (e) { /* */ } paintMe(); fillOwners(null); showGate(msg); }
+  function signedOut(msg) { try { localStorage.removeItem(UKEY); localStorage.removeItem("ndr-admin"); localStorage.removeItem("ndr-ofcache"); } catch (e) { /* */ } paintMe(); fillOwners(null); showGate(msg); }
 
   let mode = "first";   // step 2: "first" = choose own PIN at sign-in, "change" = change PIN while signed in
   function step(n) {
@@ -250,6 +250,13 @@
     saveUser(d) { return withSid({ act: "saveUser", d: JSON.stringify(d) }); },
     // Admin: Gemba Settings rows (Unit / Area / Category, unit, name, default owner, active), and save one
     settings() { return withSid({ view: "settings" }); },
+    // Admin screen in one call. An older script answers without lists: then ask the two old ways.
+    async admin() {
+      const a = await withSid({ view: "admin" });
+      if (!a.ok || (a.users && a.rows)) return a;
+      const [u, t] = await Promise.all([withSid({ view: "users" }), withSid({ view: "settings" })]);
+      return !u.ok ? u : !t.ok ? t : { ok: true, users: u.users, rows: t.rows };
+    },
     saveSetting(d) { return withSid({ act: "saveSetting", d: JSON.stringify(d) }); },
     refresh: recheck,
     // Owner feedback: [{ id, action, status, after, to }]. Queued like the other records.

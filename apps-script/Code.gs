@@ -56,8 +56,11 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 //                   ?tok=...&view=settings        -> Units / Areas / Categories rows (Admin)
 //                   ?tok=...&act=saveSetting&d={...} -> add / change one of them (Admin)
 //                   ?tok=...&act=logout           -> sign out this phone
+// Each tab is read once per request and kept here (a sheet read is the slow part). Cleared after a write.
+var MEMO = {};
+
 function doGet(e) {
-  var p = (e && e.parameter) || {}, lock = null;
+  var p = (e && e.parameter) || {}, lock = null; MEMO = {};
   try {
     if (p.act === 'login') { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(login_(p.id, p.pin, p.newpin)); }
     var sid = p.tok || p.sid; // 'tok': Google's own servers swallow a long ?sid=... (Page Not Found)
@@ -73,6 +76,7 @@ function doGet(e) {
       return json_(p.act === 'saveUser' ? saveUser_(u, d) : saveSetting_(u, d));
     }
     if (p.view === 'users') return json_(u.admin ? { ok: true, users: userList_(u) } : { ok: false, reason: 'not admin' });
+    if (p.view === 'admin') return json_(u.admin ? { ok: true, users: userList_(u), rows: settings_() } : { ok: false, reason: 'not admin' });
     if (p.view === 'settings') return json_(u.admin ? { ok: true, rows: settings_() } : { ok: false, reason: 'not admin' });
     if (p.view === 'mine') return json_({ ok: true, rows: openFindings_(function (r) { return r.ownerId === u.id; }, true) });
     if (p.view === 'all') return json_(u.admin ? { ok: true, rows: openFindings_(function () { return true; }, false) }
@@ -87,7 +91,7 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  var lock = LockService.getScriptLock();
+  var lock = LockService.getScriptLock(); MEMO = {};
   lock.waitLock(20000);
   try {
     var body = JSON.parse(e.postData.contents);
@@ -119,9 +123,10 @@ function url_(v) { v = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.t
 // ---------------- Users ----------------
 function usersSheet_() { return SpreadsheetApp.getActive().getSheetByName(USERS_TAB); }
 function users_() {
+  if (MEMO.users) return MEMO.users;
   var sh = usersSheet_();
   if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
-  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.pin).getValues()
+  return MEMO.users = sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.pin).getValues()
     .map(function (r, i) {
       var rs = roles_(r[U.role - 1]);
       return { row: USERS_FIRST_ROW + i, id: key_(r[U.id - 1]), email: mail_(r[U.email - 1]), name: txt_(r[U.name - 1]),
@@ -284,15 +289,17 @@ function saveUser_(admin, d) {
     sh.getRange(row, U.photo, 1, 2).setValues([[url_(d.photo), new Date()]]);
     setPin_({ row: row, id: id }, pin, true);
   }
+  MEMO = {};
   return { ok: true, id: u ? u.id : id, users: userList_(admin) };
 }
 // ---------------- Admin: Gemba Settings (Units, Areas, Categories) ----------------
 // Gemba Settings: Type | Business Unit | Name | Default Owner ID | Active | Changed
 function settingsSheet_() { return SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB); }
 function settings_() {
+  if (MEMO.sets) return MEMO.sets;
   var sh = settingsSheet_();
   if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
-  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, 5).getValues().map(function (r, i) {
+  return MEMO.sets = sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, 5).getValues().map(function (r, i) {
     return { row: USERS_FIRST_ROW + i, type: txt_(r[0]).trim(), bu: txt_(r[1]).trim(), name: txt_(r[2]).trim(),
       owner: key_(r[3]), active: String(r[4]).trim().toLowerCase() !== 'no' };
   }).filter(function (s) { return SET_TYPES[s.type] && s.name; });
@@ -313,6 +320,7 @@ function saveSetting_(admin, d) {
   var vals = [[type, bu, name, owner, d.active === false ? 'No' : 'Yes', new Date()]];
   if (row) sh.getRange(row.row, 1, 1, 6).setValues(vals);
   else { var r = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW); room_(sh, r); sh.getRange(r, 1, 1, 6).setValues(vals); }
+  MEMO = {};
   return { ok: true, rows: settings_() };
 }
 
