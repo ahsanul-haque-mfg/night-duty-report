@@ -172,8 +172,10 @@
       const pic = await squarePic(file);
       if (!pic) return window.NDR_UI.toast("Could not read the photo.");
       const u = me(); if (!u) return;
-      u.photo = pic; setJ(UKEY, u); paintMe();
+      u.photo = pic; (u.people || []).forEach((p) => { if (p.id === u.id) p.photo = pic; });   // own photo in the pick lists too
+      setJ(UKEY, u); paintMe();
       push({ type: "photo", photo: pic });
+      setTimeout(recheck, 6000);   // after the sheet has it, fetch everyone's photos again
       window.NDR_UI.toast("Photo changed ✓");
     };
     f.click();
@@ -277,7 +279,7 @@
   window.NDR_LOG = {
     on: !!URL_,
     user: me, has,
-    avatar, picker, syncPicker, openList,
+    avatar, person, picker, syncPicker, openList,
     // Open findings for the "My Findings" screen: view "mine" or "all" (Admin), or one photo. Needs internet.
     list(view, f) { return withSid({ view, f }); },
     // Admin: users of the company, and add / change one. d = {id?, email, name, bu, area, role, cats, active, findings, photo}

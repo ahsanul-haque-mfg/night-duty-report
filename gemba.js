@@ -190,6 +190,9 @@
   const sorted = () => gw.findings.map((f, i) => ({ f, i }))
     .sort((a, b) => catOrder(a.f.cat) - catOrder(b.f.cat) || a.f.at - b.f.at || a.i - b.i).map((x) => x.f);
   const ST = { ok: "OK", ng: "Not OK" };
+  // Owner with their small photo (initials when there is no photo)
+  const ownerTag = (f) => { const L = window.NDR_LOG, p = f.ownerId && L && L.person ? L.person(f.ownerId) : null;
+    return p ? `<span class="own-tag">${L.avatar(p, "sm")}${esc(f.owner)}</span>` : esc(f.owner); };
   function renderList() {
     const n = gw.findings.length, ng = gw.findings.filter((f) => f.status === "ng").length;
     $("gwCount").textContent = n ? `${n} finding${n === 1 ? "" : "s"}${ng ? ` · ${ng} Not OK` : ""}` : "";
@@ -201,7 +204,7 @@
         <div class="body">
           <div class="floor">${fid(f) ? esc(fid(f)) + " · " : ""}${hhmm(f.at)}${f.status ? ` · <span class="st st-${f.status}">${ST[f.status]}</span>` : ""}</div>
           <div class="text">${esc(f.text)}</div>
-          ${f.action || f.owner || f.due ? `<div class="muted sm">${[f.action && "Action: " + esc(f.action), f.owner && "Owner: " + esc(f.owner), f.due && "Due: " + esc(f.due)].filter(Boolean).join(" · ")}</div>` : ""}
+          ${f.action || f.owner || f.due ? `<div class="muted sm">${[f.action && "Action: " + esc(f.action), f.owner && "Owner: " + ownerTag(f), f.due && "Due: " + esc(f.due)].filter(Boolean).join(" · ")}</div>` : ""}
           <div class="thumbs">${MEDIA.thumbsHtml(f.photos, f.videos)}</div>
         </div>
         <div class="actions"><button class="btn-secondary" data-ed="${f.id}">Edit</button>
@@ -291,8 +294,16 @@
   });
   $("xThumbs").addEventListener("click", (e) => {
     const v = e.target.closest("[data-xvrm]"); if (v) { ex.videos.splice(+v.dataset.xvrm, 1); return paintF(); }
-    const b = e.target.closest("[data-xrm]"); if (b) { ex.photos.splice(+b.dataset.xrm, 1); paintF(); }
+    const b = e.target.closest("[data-xrm]"); if (b) { ex.photos.splice(+b.dataset.xrm, 1); return paintF(); }
+    const t = e.target.closest(".t:not(.vid)"); if (t) markOne([...$("xThumbs").querySelectorAll(".t:not(.vid)")].indexOf(t));   // tap a photo: mark it
   });
+  // Mark the problem on the photo (circle, arrow, pen). New photos open the marker one by one; Skip leaves a photo as it is.
+  async function markOne(i) {
+    if (!window.NDR_MARK || !ex || !ex.photos[i]) return;
+    const out = await window.NDR_MARK.edit(ex.photos[i]);
+    if (out && ex) { ex.photos[i] = out; paintF(); }
+  }
+  async function markFrom(i) { for (; ex && i < ex.photos.length; i++) await markOne(i); }
   // Video: record now with the camera, or pick a clip later
   $("xVidCam").addEventListener("click", () => $("gwVidCam").click());
   $("xVidGal").addEventListener("click", () => $("gwVidGal").click());
@@ -315,8 +326,10 @@
     $(id).addEventListener("change", async (e) => {
       const files = [...e.target.files]; e.target.value = ""; if (!files.length || !ex) return;
       busy(true, "Processing photos...");
+      const from = ex.photos.length;
       try { for (const f of files) ex.photos.push(await compress(f)); } catch (err) { $("xErr").textContent = "Could not read a photo: " + err.message; }
       busy(false); paintF();
+      await markFrom(from);
     });
   }
   async function closeF() {

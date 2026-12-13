@@ -76,7 +76,7 @@
         <div class="id">${esc(r.id)} · ${esc(r.area)} · ${esc(r.cat)}</div>
         <p>${esc(r.text)}</p>
         <div class="muted sm">${esc(r.walker)} · ${dmy(day(r.at))} · ${daysOpen(r)} day(s) open${r.media ? " · " + esc(r.media) : ""}</div>
-        ${admin ? `<div class="sm">Owner: <b>${esc(r.ownerId ? r.owner : "Unassigned")}</b></div>` : ""}
+        ${admin ? `<div class="sm">Owner: ${r.ownerId && L.person(r.ownerId) ? `<span class="own-tag">${L.avatar(L.person(r.ownerId), "sm")}<b>${esc(r.owner)}</b></span>` : `<b>${esc(r.ownerId ? r.owner : "Unassigned")}</b>`}</div>` : ""}
         ${r.action ? `<div class="sm">Done so far: ${esc(r.action)}</div>` : ""}
         <div style="margin-top:6px"><span class="tag">${esc(r.status)}</span>
           ${r.due ? `<span class="tag ${late(r) ? "late" : ""}">Due ${dmy(day(r.due))}</span>` : ""}</div>
