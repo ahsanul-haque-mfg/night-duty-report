@@ -39,11 +39,15 @@
   }
 
   // ---------------- User ID gate ----------------
-  const me = () => getJ(UKEY, null); // { id, name, company, area, findings, owners } or { id, blocked: true }
+  // Saved on the phone: { id, name, company, area, role, findings, people: [{id, name}], catOwners: {category: {id, name}} }
+  // or { id, blocked: true }
+  const me = () => getJ(UKEY, null);
   function fillOwners(u) {
-    const dl = $("ownerList"); if (!dl) return;
-    dl.innerHTML = "";
-    for (const n of (u && u.owners) || []) { const o = document.createElement("option"); o.value = n; dl.appendChild(o); }
+    const dl = $("ownerList"); if (dl) {
+      dl.innerHTML = "";
+      for (const p of (u && u.people) || []) { const o = document.createElement("option"); o.value = p.name; dl.appendChild(o); }
+    }
+    window.dispatchEvent(new CustomEvent("ndr-user", { detail: u }));
   }
   function showGate(msg, blocked) {
     $("gate").classList.remove("hidden");
@@ -55,13 +59,13 @@
     $("gateMsg").textContent = msg || "";
   }
   const hideGate = () => $("gate").classList.add("hidden");
-  async function check(id) {
-    const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}`, { cache: "no-store" });
+  async function check(id, view) {
+    const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}${view ? "&view=" + view : ""}`, { cache: "no-store" });
     return r.json();
   }
   function accept(a) {
-    const u = { id: a.id, name: a.name || "", company: a.company || "", area: a.area || "",
-      findings: !!a.findings, owners: a.owners || [] };
+    const u = { id: a.id, name: a.name || "", company: a.company || "", area: a.area || "", role: a.role || "Walker",
+      findings: !!a.findings, people: a.people || [], catOwners: a.catOwners || {} };
     setJ(UKEY, u); fillOwners(u); return u;
   }
   async function start() {
@@ -102,11 +106,22 @@
   function who(fallback) {
     const u = me() || {}, p = getJ("ndr-profile", null) || {};
     const name = u.name || p.name || String(fallback || "").replace(/\s*\(.*\)\s*$/, "");
-    return { uid: u.blocked ? "" : (u.id || ""), user: name, role: u.area || p.designation || "" };
+    return { uid: u.blocked ? "" : (u.id || ""), user: name, role: u.role || p.designation || "" };
   }
 
   window.NDR_LOG = {
     on: !!URL_,
+    user: () => { const u = me(); return u && !u.blocked ? u : null; },
+    // Open findings for the "My Findings" screen: view "mine" or "all" (Admin). Needs internet.
+    async list(view) {
+      const u = me(); if (!URL_ || !u || u.blocked) return { ok: false, reason: "no id" };
+      return check(u.id, view);
+    },
+    // Owner feedback: [{ id, action, status, after, to }]. Queued like the other records.
+    feedback(rows) {
+      const u = me(); if (!u || u.blocked || !rows || !rows.length) return;
+      push({ type: "feedback", uid: u.id, rows });
+    },
     // One row per report sent or saved. Same columns any tool can use (see the Usage Log tab).
     usage({ module, nameOnPage, area, action, items, remarks }) {
       const w = who(nameOnPage);

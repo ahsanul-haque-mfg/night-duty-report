@@ -10,7 +10,8 @@
   // ---------------- Switch between the two reports ----------------
   const VIEWS = {
     duty:  { title: "Control Duty Report", sub: "Night surveillance · Safety · Security · Housekeeping" },
-    gemba: { title: "Gemba Walk Report",   sub: "Any area · Photo + finding · Auto time" }
+    gemba: { title: "Gemba Walk Report",   sub: "Any area · Photo + finding · Auto time" },
+    mine:  { title: "My Findings",         sub: "Findings sent to you · Action · Close · Share" }
   };
   function showView(v) {
     if (!VIEWS[v]) v = "duty";
@@ -18,6 +19,8 @@
     document.title = VIEWS[v].title;
     for (const id of ["cdMain", "cdBottom"]) $(id).classList.toggle("hidden", v !== "duty");
     for (const id of ["gwMain", "gwBottom"]) $(id).classList.toggle("hidden", v !== "gemba");
+    $("ofMain").classList.toggle("hidden", v !== "mine");
+    window.dispatchEvent(new CustomEvent("ndr-view", { detail: v }));
     for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-selected", b.dataset.view === v);
     if (v === "gemba" && !gw.walker) { gw.walker = profileName(); $("gw_walker").value = gw.walker; }
     window.scrollTo(0, 0);
@@ -25,10 +28,10 @@
   $("tabs").addEventListener("click", (e) => {
     e.stopPropagation(); // tab taps do not count toward the 5-tap credit on the header
     const b = e.target.closest("[data-view]"); if (!b) return;
-    location.hash = b.dataset.view === "gemba" ? "gemba" : "";
+    location.hash = b.dataset.view === "duty" ? "" : b.dataset.view;
     showView(b.dataset.view);
   });
-  window.addEventListener("hashchange", () => showView(location.hash === "#gemba" ? "gemba" : "duty"));
+  window.addEventListener("hashchange", () => showView(location.hash.slice(1) || "duty"));
 
   // ---------------- Storage ----------------
   const KEY = "gemba-draft", BACKUP = "gemba-previous";
@@ -217,7 +220,8 @@
     ex = src ? { ...src, photos: [...src.photos], videos: [...(src.videos || [])] } : { id: null, at: 0, cat: lastCat, text: "", status: "", action: "", owner: "", due: "", photos: [], videos: [] };
     $("xTitle").textContent = src ? `Edit Finding · ${hhmm(src.at)}` : "Add Finding";
     for (const f of ["text", "action", "owner", "due"]) $("x_" + f).value = ex[f] || "";
-    $("xMore").open = !!(ex.action || ex.owner || ex.due);
+    $("xMore").open = !!(ex.action || ex.due || (!tracked() && ex.owner));
+    ownSetup();
     catMng = false; $("xCatAdd").classList.add("hidden");
     $("xErr").textContent = ""; paintF(); $("xDialog").showModal(); exSnap = snap();
   }
@@ -232,10 +236,29 @@
     for (const b of document.querySelectorAll("[data-xst]")) b.setAttribute("aria-pressed", b.dataset.xst === ex.status);
     $("xThumbs").innerHTML = MEDIA.thumbsHtml(ex.photos, ex.videos, "data-xrm", "data-xvrm");
   }
+  // ---------------- Owner per finding (only with a User ID from the sheet) ----------------
+  // The walker picks who fixes it. Each category can have a default owner (Users tab); one tap changes it.
+  const tracked = () => { const L = window.NDR_LOG, u = L && L.on && L.user(); return u && u.people && u.people.length ? u : null; };
+  function catOwner(cat) { const u = tracked(); return (u && u.catOwners && u.catOwners[String(cat || "").toLowerCase()]) || null; }
+  function ownSetup() {
+    const u = tracked();
+    $("xOwnRow").classList.toggle("hidden", !u); $("xOwnTxt").classList.toggle("hidden", !!u);
+    $("xMoreT").textContent = u ? "Action / due date (optional)" : "Action / owner / due date (optional)";
+    if (!u) return;
+    if (!ex.id && !ex.ownerPicked) { const d = catOwner(ex.cat); ex.ownerId = d ? d.id : ""; }
+    const opts = [{ id: "", name: "Unassigned" }, ...u.people];
+    if (ex.ownerId && !opts.some((p) => p.id === ex.ownerId)) opts.push({ id: ex.ownerId, name: ex.owner || ex.ownerId });
+    $("x_ownerSel").innerHTML = opts.map((p) => `<option value="${esc(p.id)}"${p.id === (ex.ownerId || "") ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  }
+  $("x_ownerSel").addEventListener("change", () => { ex.ownerPicked = true; ex.ownerId = $("x_ownerSel").value; });
   let catMng = false;
   $("xCats").addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.xcat) { ex.cat = b.dataset.xcat; return paintF(); }
+    if (b.dataset.xcat) {
+      ex.cat = b.dataset.xcat;
+      if (tracked() && !ex.id && !ex.ownerPicked) { const d = catOwner(ex.cat); ex.ownerId = d ? d.id : ""; $("x_ownerSel").value = ex.ownerId; }
+      return paintF();
+    }
     if (b.dataset.xcnew) { $("xCatAdd").classList.remove("hidden"); return $("xCatIn").focus(); }
     if (b.dataset.xcmng) { catMng = true; return paintF(); }
     if (b.dataset.xcdone) { catMng = false; return paintF(); }
@@ -297,6 +320,7 @@
   $("xDialog").addEventListener("cancel", (e) => { e.preventDefault(); closeF(); });
   $("xSave").addEventListener("click", async () => {
     for (const f of ["text", "action", "owner", "due"]) ex[f] = $("x_" + f).value.trim();
+    if (tracked()) { const o = $("x_ownerSel").selectedOptions[0]; ex.ownerId = $("x_ownerSel").value; ex.owner = ex.ownerId && o ? o.textContent : ""; }
     if (!ex.cat) return ($("xErr").textContent = "Pick a category.");
     if (!ex.text) return ($("xErr").textContent = "Write the finding (one line is enough).");
     if (!ex.photos.length && !ex.videos.length && !(await ask({ title: "No photo added", message: "Save this finding without a photo?", ok: "Save anyway" }))) return;
@@ -461,7 +485,7 @@
     L.findings(s.map((f) => ({ id: fid(f), at: new Date(f.at).toISOString(), area, cat: f.cat, text: f.text,
       status: ST[f.status] || "", media: [f.photos.length ? `${f.photos.length} photo(s)` : "",
         ...(f.videos || []).map((v) => "Video " + vLabel.get(v.id))].filter(Boolean).join(", "),
-      walker: gw.walker.trim(), owner: f.owner || "", action: f.action || "", due: f.due || "", report: fileName })));
+      walker: gw.walker.trim(), owner: f.owner || "", ownerId: f.ownerId || "", action: f.action || "", due: f.due || "", report: fileName })));
   }
   $("gwWa").addEventListener("click", () => share("wa"));
   $("gwMail").addEventListener("click", () => share("mail"));
@@ -502,7 +526,7 @@
     } catch (e) { /* no storage */ }
     paint();
   })();
-  showView(location.hash === "#gemba" ? "gemba" : "duty");
+  showView(location.hash.slice(1) || "duty");
 
   window.__gw = { get state() { return gw; }, buildWorkbook, showView };
 })();

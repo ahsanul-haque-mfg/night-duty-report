@@ -168,6 +168,17 @@
   #gate h2 { margin: 0 0 4px; font-size: 18px; color: var(--brand); }
   #gate p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
   #gate input { width: 100%; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; }
+  .of-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+  .of-kpi div { background: #eef1f5; border-radius: 8px; padding: 8px 4px; text-align: center; font-size: 11px; color: var(--muted); }
+  .of-kpi b { display: block; font-size: 20px; color: var(--brand); }
+  .of-kpi .bad b { color: var(--danger); }
+  .of-card { border-left: 4px solid var(--brand-2); }
+  .of-card.late { border-left-color: var(--danger); }
+  .of-card.un { border-left-color: #b08900; }
+  .of-card .id { font-size: 12px; font-weight: 700; color: var(--brand); }
+  .of-card p { margin: 6px 0; }
+  .tag { font-size: 11px; font-weight: 700; border-radius: 10px; padding: 2px 8px; background: #eef1f5; color: var(--muted); }
+  .tag.late { background: #fdecea; color: var(--danger); }
   #gateMsg { min-height: 18px; font-size: 13px; color: var(--danger); margin-top: 8px; }
 </style>
 </head>
@@ -188,6 +199,7 @@
 <nav class="tabs" id="tabs" role="tablist">
   <button type="button" role="tab" data-view="duty" aria-selected="true">Control Duty</button>
   <button type="button" role="tab" data-view="gemba" aria-selected="false">Gemba Walk</button>
+  <button type="button" role="tab" data-view="mine" aria-selected="false" id="tabMine" class="hidden">My Findings</button>
 </nav>
 </header>
 
@@ -291,6 +303,44 @@
   </div>
 </div>
 
+<main id="ofMain" class="hidden">
+  <section class="card">
+    <div class="of-kpi" id="ofKpi"></div>
+    <div class="row" style="align-items:center">
+      <select id="ofFilter" class="hidden" aria-label="Show"></select>
+      <button type="button" class="btn-secondary sm" id="ofReload" style="flex:0 0 auto">↻ Refresh</button>
+    </div>
+    <p class="muted sm" id="ofMsg"></p>
+  </section>
+  <div id="ofList"></div>
+</main>
+
+<dialog id="oDialog">
+  <div class="d-head" id="oTitle">Finding</div>
+  <div class="d-body">
+    <div id="oInfo" class="sm"></div>
+    <label for="o_action">What was done <span class="hint">(এক লাইনই যথেষ্ট)</span></label>
+    <textarea id="o_action" rows="2" placeholder="e.g. Guard fixed, checked with operator"></textarea>
+    <label>After photo / video <span class="hint">(optional, stays on your phone)</span></label>
+    <div class="photo-btns"><button type="button" class="btn-secondary" id="oCam">📷 Camera</button>
+      <button type="button" class="btn-secondary" id="oVid">🎥 Video</button></div>
+    <input type="file" id="oCamIn" accept="image/*" capture="environment" hidden>
+    <input type="file" id="oVidIn" accept="video/*" capture="environment" hidden>
+    <div class="thumbs" id="oThumbs"></div>
+    <details class="more" id="oFwd">
+      <summary id="oFwdT">Not mine: send to someone else</summary>
+      <select id="o_to" aria-label="Send to"></select>
+      <button type="button" class="btn-secondary btn-block" id="oSend" style="margin-top:8px">Send</button>
+    </details>
+    <div class="err" id="oErr"></div>
+  </div>
+  <div class="d-foot">
+    <button type="button" class="btn-secondary" id="oCancel">Cancel</button>
+    <button type="button" class="btn-secondary" id="oSave">Save</button>
+    <button type="button" class="btn-primary" id="oClose">✓ Closed</button>
+  </div>
+</dialog>
+
 <dialog id="xDialog">
   <div class="d-head" id="xTitle">Add Finding</div>
   <div class="d-body">
@@ -310,6 +360,10 @@
         <button type="button" class="btn-primary" id="xCatOk">Add</button>
       </div>
     </div>
+    <div id="xOwnRow" class="hidden">
+      <label for="x_ownerSel">Owner <span class="hint">(কে ঠিক করবে; না জানলে Unassigned)</span></label>
+      <select id="x_ownerSel"></select>
+    </div>
     <label for="x_text">3. Finding <span class="hint">(এক লাইনই যথেষ্ট)</span></label>
     <textarea id="x_text" rows="2" placeholder="e.g. Oil on floor near IMM-12"></textarea>
     <label>Status <span class="hint">(optional)</span></label>
@@ -318,10 +372,10 @@
       <button type="button" class="tr-ng" data-xst="ng" aria-pressed="false">Not OK</button>
     </div>
     <details id="xMore" class="more">
-      <summary>Action / owner / due date (optional)</summary>
+      <summary id="xMoreT">Action / owner / due date (optional)</summary>
       <label for="x_action">Action</label><input id="x_action" type="text">
       <div class="row">
-        <div><label for="x_owner">Owner</label><input id="x_owner" type="text" list="ownerList" placeholder="Pick a name or type"></div>
+        <div id="xOwnTxt"><label for="x_owner">Owner</label><input id="x_owner" type="text" list="ownerList" placeholder="Pick a name or type"></div>
         <div><label for="x_due">Due date</label><input id="x_due" type="date"></div>
       </div>
     </details>
@@ -463,11 +517,12 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=23"></script>
+<script src="config.js?v=24"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=23"></script>
-<script src="log.js?v=23"></script>
-<script src="app.js?v=23"></script>
-<script src="gemba.js?v=23"></script>
+<script src="media.js?v=24"></script>
+<script src="log.js?v=24"></script>
+<script src="app.js?v=24"></script>
+<script src="gemba.js?v=24"></script>
+<script src="owner.js?v=24"></script>
 </body>
 </html>
