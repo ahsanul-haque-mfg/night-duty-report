@@ -59,7 +59,7 @@
     const r = await fetch(`${URL_}?${qs}`, { cache: "no-store" });
     return r.json();
   }
-  const withSid = (params) => { const u = me(); return u ? get({ sid: u.sid, ...params }) : Promise.resolve({ ok: false, reason: "signin" }); };
+  const withSid = (params) => { const u = me(); return u ? get({ tok: u.sid, ...params }) : Promise.resolve({ ok: false, reason: "signin" }); };
 
   // ---------------- Sign-in screen ----------------
   function accept(a, sid) {

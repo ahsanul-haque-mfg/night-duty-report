@@ -48,23 +48,24 @@ var F_BU = 20;
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // Page asks (GET):  ?act=login&id=..&pin=..[&newpin=..] -> sign in (newpin: choose own PIN)
-//                   ?sid=...&act=pin&pin=..&newpin=..      -> change own PIN
-//                   ?sid=...                      -> who am I + people I can assign to
-//                   ?sid=...&view=mine|all|photo  -> findings
-//                   ?sid=...&view=users           -> user list (Admin)
-//                   ?sid=...&act=saveUser&d={...} -> add / change a user (Admin)
-//                   ?sid=...&view=settings        -> Units / Areas / Categories rows (Admin)
-//                   ?sid=...&act=saveSetting&d={...} -> add / change one of them (Admin)
-//                   ?sid=...&act=logout           -> sign out this phone
+//                   ?tok=...&act=pin&pin=..&newpin=..      -> change own PIN
+//                   ?tok=...                      -> who am I + people I can assign to
+//                   ?tok=...&view=mine|all|photo  -> findings
+//                   ?tok=...&view=users           -> user list (Admin)
+//                   ?tok=...&act=saveUser&d={...} -> add / change a user (Admin)
+//                   ?tok=...&view=settings        -> Units / Areas / Categories rows (Admin)
+//                   ?tok=...&act=saveSetting&d={...} -> add / change one of them (Admin)
+//                   ?tok=...&act=logout           -> sign out this phone
 function doGet(e) {
   var p = (e && e.parameter) || {}, lock = null;
   try {
     if (p.act === 'login') { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(login_(p.id, p.pin, p.newpin)); }
-    var u = sessionUser_(p.sid);
+    var sid = p.tok || p.sid; // 'tok': Google's own servers swallow a long ?sid=... (Page Not Found)
+    var u = sessionUser_(sid);
     if (!u) return json_({ ok: false, reason: 'signin' });
     if (!u.active) return json_({ ok: false, reason: 'inactive' });
     if (p.act === 'pin') { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(changePin_(u, p.pin, p.newpin)); }
-    if (p.act === 'logout') { lock = LockService.getScriptLock(); lock.waitLock(20000); dropSession_(u, p.sid); return json_({ ok: true }); }
+    if (p.act === 'logout') { lock = LockService.getScriptLock(); lock.waitLock(20000); dropSession_(u, sid); return json_({ ok: true }); }
     if (p.act === 'saveUser' || p.act === 'saveSetting') {
       if (!u.admin) return json_({ ok: false, reason: 'not admin' });
       lock = LockService.getScriptLock(); lock.waitLock(20000);
