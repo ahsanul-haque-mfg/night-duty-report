@@ -285,6 +285,14 @@
     <div class="thumbs" id="xThumbs"></div>
     <label>2. Category</label>
     <div class="chips" id="xCats"></div>
+    <div id="xCatAdd" class="qadd hidden">
+      <label for="xCatIn">New category</label>
+      <input id="xCatIn" type="text" maxlength="30" autocomplete="off" placeholder="e.g. Energy">
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="btn-secondary" id="xCatNo">Cancel</button>
+        <button type="button" class="btn-primary" id="xCatOk">Add</button>
+      </div>
+    </div>
     <label for="x_text">3. Finding <span class="hint">(এক লাইনই যথেষ্ট)</span></label>
     <textarea id="x_text" rows="2" placeholder="e.g. Oil on floor near IMM-12"></textarea>
     <label>Status <span class="hint">(optional)</span></label>
@@ -438,10 +446,11 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=21"></script>
+<script src="config.js?v=22"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=21"></script>
-<script src="app.js?v=21"></script>
-<script src="gemba.js?v=21"></script>
+<script src="media.js?v=22"></script>
+<script src="log.js?v=22"></script>
+<script src="app.js?v=22"></script>
+<script src="gemba.js?v=22"></script>
 </body>
 </html>

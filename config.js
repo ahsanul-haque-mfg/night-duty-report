@@ -8,6 +8,10 @@ window.APP_CONFIG = {
   reportTitle: "Control Duty - Night Surveillance Report",
   companyName: "", // optional, shown above the title in Excel
 
+  // Google Sheet record (Project Tracker > Usage Log and Gemba Findings tabs).
+  // Paste the web-app address of the sheet's script here. "" = off (the page works the same).
+  logUrl: "",
+
   // Photos placed side by side in one Excel row. Extra photos go to the next row.
   photosPerRow: 2,
 

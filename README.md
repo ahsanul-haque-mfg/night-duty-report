@@ -22,6 +22,23 @@ Edit `config.js` only. Then bump `CACHE_VERSION` in `sw.js` and the `?v=` number
 SL | Building | Floor / Area | Finding | Photos (2 per row; more photos continue on extra rows).
 Building cell is merged across all its findings. A4 portrait, fit to width.
 
+## Google Sheet record (usage + Gemba follow-up)
+When `logUrl` in `config.js` is set, each report sent or saved adds one row to the **Usage Log** tab,
+and each Gemba finding adds (or updates, by its Finding ID) one row in the **Gemba Findings** tab of
+the Project Tracker sheet. Owner, feedback, status and closure are then filled in the sheet.
+Rows wait on the phone when offline and go later; the page never waits for the sheet.
+Only names typed on the page, area, counts and finding text are sent (no photos, phones or emails).
+
+One-time setup (sheet owner): open the sheet on a computer, Extensions > Apps Script, paste
+`apps-script/Code.gs`, Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone,
+then put the web-app address in `logUrl`. Other tools (e.g. Prism on Telegram/Web) can post usage
+rows to the same address with the format at the top of `Code.gs`.
+
+## Gemba finding IDs and categories
+Each finding gets a fixed ID such as `GW-261213-0931-01` (walk date, start time, number), shown in
+the report and used in the sheet. Users can add their own categories with **+ Category**
+(basic categories stay locked; custom ones are saved on the phone and can be deleted with ⚙).
+
 ## Install on phone
 Open the link in Chrome (Android) or Safari (iPhone) > menu > "Add to Home Screen".
 

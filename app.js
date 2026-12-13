@@ -695,11 +695,19 @@
     const subject = `Control Duty Report - ${fmtDate(state.date)} - ${state.officer.trim()}`;
     const body = `${subject}\n${state.findings.length} findings. Report attached.`;
     if (via === "dl") {
-      download(pack.xlsx); pack.vids.forEach(MEDIA.download);
+      download(pack.xlsx); pack.vids.forEach(MEDIA.download); logUse("dl");
       return toast(`Saved: ${pack.xlsx.name}${pack.vids.length ? ` + ${pack.vids.length} video(s)` : ""}`);
     }
     const r = await MEDIA.send(pack, via, subject, body, toast);
-    if (r !== "cancelled") markExported();
+    if (r !== "cancelled") { markExported(); logUse(r === "shared" ? via : "dl"); }
+  }
+  // One usage row in the Google Sheet record (only if logUrl is set in config.js; never blocks the page)
+  function logUse(via) {
+    if (!window.NDR_LOG) return;
+    const f = state.findings, ph = f.reduce((a, x) => a + x.photos.length, 0), vd = f.reduce((a, x) => a + (x.videos || []).length, 0);
+    NDR_LOG.usage({ module: "Control Duty", nameOnPage: state.officer.trim(), area: [...new Set(f.map((x) => x.building))].join(", "),
+      action: { wa: "Report sent (WhatsApp)", mail: "Report sent (Email)", dl: "Report downloaded" }[via],
+      items: f.length, remarks: `${ph} photos, ${vd} videos` });
   }
 
   // ---------------- Review before sending ----------------
