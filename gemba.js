@@ -482,10 +482,12 @@
     L.usage({ module: "Gemba Walk", nameOnPage: gw.walker.trim(), area,
       action: { wa: "Report sent (WhatsApp)", mail: "Report sent (Email)", dl: "Report downloaded" }[via],
       items: s.length, remarks: `${ph} photos, ${vd} videos` });
-    L.findings(s.map((f) => ({ id: fid(f), at: new Date(f.at).toISOString(), area, cat: f.cat, text: f.text,
+    // First photo of each finding goes as a small copy, so the owner can see the problem
+    Promise.all(s.map((f) => (f.photos[0] ? MEDIA.smallPhoto(f.photos[0].data) : Promise.resolve(""))))
+      .catch(() => s.map(() => "")).then((thumbs) => L.findings(s.map((f, i) => ({ id: fid(f), thumb: thumbs[i] || "", at: new Date(f.at).toISOString(), area, cat: f.cat, text: f.text,
       status: ST[f.status] || "", media: [f.photos.length ? `${f.photos.length} photo(s)` : "",
         ...(f.videos || []).map((v) => "Video " + vLabel.get(v.id))].filter(Boolean).join(", "),
-      walker: gw.walker.trim(), owner: f.owner || "", ownerId: f.ownerId || "", action: f.action || "", due: f.due || "", report: fileName })));
+      walker: gw.walker.trim(), owner: f.owner || "", ownerId: f.ownerId || "", action: f.action || "", due: f.due || "", report: fileName }))));
   }
   $("gwWa").addEventListener("click", () => share("wa"));
   $("gwMail").addEventListener("click", () => share("mail"));

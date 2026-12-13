@@ -2,8 +2,8 @@
    - Owner: sees the open findings sent to them, writes what was done, adds an after photo/video,
      taps Closed and shares a "Closed" card to the WhatsApp group. "Not mine" sends it to someone else.
    - Admin: sees all open findings (filter by owner or Unassigned) and can assign them.
-   Only text goes to the sheet (what was done, status, who sent it to whom, "1 photo"). The after
-   photo/video stays on the phone and goes only into the WhatsApp share. Needs internet to load the list. */
+   The sheet keeps text plus one small copy (about 20 KB) of the first before photo, so the owner can see
+   the problem. The after photo/video stays on the phone and goes only into the WhatsApp share. Needs internet to load the list. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -67,6 +67,7 @@
     $("ofList").innerHTML = list.map((r) => {
       const cls = !r.ownerId ? "un" : late(r) ? "late" : "";
       return `<section class="card of-card ${cls}" data-of="${esc(r.id)}">
+        ${r.thumb ? `<img class="of-pic" src="${esc(r.thumb)}" alt="">` : ""}
         <div class="id">${esc(r.id)} · ${esc(r.area)} · ${esc(r.cat)}</div>
         <p>${esc(r.text)}</p>
         <div class="muted sm">${esc(r.walker)} · ${dmy(day(r.at))} · ${daysOpen(r)} day(s) open${r.media ? " · " + esc(r.media) : ""}</div>
@@ -87,13 +88,24 @@
     after = { photos: [], videos: [] };
     $("oTitle").textContent = cur.id;
     $("oInfo").innerHTML = `<b>${esc(cur.area)} · ${esc(cur.cat)}</b><br>${esc(cur.text)}<br>
-      <span class="muted">By ${esc(cur.walker)}, ${dmy(day(cur.at))}. Before photos are in the walk report (${esc(cur.report || "WhatsApp group")}).</span>`;
+      <span class="muted">By ${esc(cur.walker)}, ${dmy(day(cur.at))}.${cur.hasPhoto ? "" : " No photo with this finding."} All photos are in the walk report.</span>
+      <div id="oBefore">${cur.thumb ? `<img class="of-big" src="${esc(cur.thumb)}" alt="Before">` : ""}</div>`;
+    if (cur.hasPhoto && !cur.thumb) beforePhoto(cur);
     $("o_action").value = cur.action || "";
     const u = me(), people = (u.people || []).filter((p) => p.id !== cur.ownerId);
     $("o_to").innerHTML = '<option value="">Pick a person</option>' + people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
     $("oFwdT").textContent = isAdmin() ? "Assign / send to someone" : "Not mine: send to someone else";
     $("oFwd").open = isAdmin() && !cur.ownerId;
     $("oErr").textContent = ""; thumbs(); $("oDialog").showModal();
+  }
+  async function beforePhoto(r) {   // Admin list comes without photos: fetch this one when opened
+    try {
+      const a = await L.list("photo", r.id);
+      if (a.ok && a.thumb && /^data:image\/jpeg;base64,/.test(a.thumb)) {
+        r.thumb = a.thumb;
+        if (cur === r && $("oBefore")) $("oBefore").innerHTML = `<img class="of-big" src="${esc(r.thumb)}" alt="Before">`;
+      }
+    } catch (e) { /* offline: text only */ }
   }
   function thumbs() { $("oThumbs").innerHTML = MEDIA.thumbsHtml(after.photos, after.videos, "data-orm", "data-ovrm"); }
   $("oThumbs").addEventListener("click", (e) => {
@@ -163,10 +175,14 @@
   async function cardBlob(r, action, media) {
     const W = 1080, P = 56, c = document.createElement("canvas"), x = c.getContext("2d");
     const u = me() || {}, ph = media.photos[0] || (media.videos[0] && { data: media.videos[0].thumb, w: media.videos[0].w, h: media.videos[0].h });
+    const pics = [];
+    if (r.thumb) { try { pics.push(["BEFORE", await loadImg(r.thumb)]); } catch (e) { /* skip */ } }
+    if (ph) { try { pics.push(["AFTER", await loadImg(ph.data)]); } catch (e) { /* skip */ } }
+    const cellW = pics.length === 2 ? (W - 2 * P - 24) / 2 : W - 2 * P;
+    const picH = pics.length ? Math.round(Math.min(760, Math.max(...pics.map(([, i]) => cellW * (i.naturalHeight || i.height) / (i.naturalWidth || i.width || 1))))) : 0;
     x.font = "34px sans-serif";
     const fLines = wrap(x, r.text, W - 2 * P), aLines = wrap(x, action, W - 2 * P);
-    const picH = ph ? Math.round(Math.min(760, (W - 2 * P) * ph.h / ph.w)) : 0;
-    c.width = W; c.height = 150 + 70 + fLines.length * 46 + 70 + aLines.length * 46 + (picH ? picH + 40 : 0) + 120;
+    c.width = W; c.height = 150 + 70 + fLines.length * 46 + 70 + aLines.length * 46 + (picH ? picH + 90 : 0) + 120;
     x.fillStyle = "#fff"; x.fillRect(0, 0, W, c.height);
     x.fillStyle = "#1e7e34"; x.fillRect(0, 0, W, 130);
     x.fillStyle = "#fff"; x.font = "bold 52px sans-serif"; x.textBaseline = "middle"; x.fillText("✓ CLOSED", P, 66);
@@ -176,7 +192,16 @@
     x.fillStyle = "#1d2430"; x.font = "34px sans-serif"; for (const l of fLines) { x.fillText(l, P, y); y += 46; }
     y += 24; x.fillStyle = "#1e7e34"; x.font = "bold 28px sans-serif"; x.fillText("DONE", P, y); y += 46;
     x.fillStyle = "#1d2430"; x.font = "34px sans-serif"; for (const l of aLines) { x.fillText(l, P, y); y += 46; }
-    if (ph) { try { const img = await loadImg(ph.data); y += 10; x.drawImage(img, P, y, W - 2 * P, picH); y += picH + 30; } catch (e) { /* no picture */ } }
+    if (pics.length) {
+      y += 30;
+      pics.forEach(([label, img], i) => {
+        const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, s = Math.min(cellW / iw, picH / ih);
+        const dw = iw * s, dh = ih * s, cx = P + i * (cellW + 24);
+        x.fillStyle = label === "BEFORE" ? "#C0392B" : "#1e7e34"; x.font = "bold 26px sans-serif"; x.fillText(label, cx, y);
+        x.drawImage(img, cx, y + 14, dw, dh);
+      });
+      y += picH + 50;
+    }
     x.fillStyle = "#667085"; x.font = "26px sans-serif";
     x.fillText(`Closed by ${u.name || u.id} · ${new Date().toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`, P, c.height - 50);
     return new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));

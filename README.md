@@ -63,7 +63,7 @@ Roles in the Users tab: **Walker** sends findings, **Owner** closes the ones sen
 - The walker picks an owner for each finding. "Default for Categories" in Users pre-picks one (e.g. Safety → Jamal); one tap changes it, or "Unassigned".
 - An owner opens the same link with their ID → **My Findings** tab → writes what was done → adds an after photo/video → **✓ Closed** → shares a "Closed" card to the WhatsApp group.
 - "Not mine" sends it to another person; the sheet keeps a Forward Log (who sent it to whom, when).
-- Only text reaches the sheet. Photos and videos stay on the phone. Before photos are in the walk report, not on the owner's screen.
+- The sheet keeps text plus one small copy (about 20 KB) of each finding's first photo, so the owner sees the problem. Full photos, videos and after photos stay on the phone and go into WhatsApp.
 - The ID is a door, not a lock: anyone who knows a valid ID can open the page as that person. Use random IDs, switch off people who leave (Active = No).
 
 সহজ কথায়: যে ঘুরে দেখে সে সমস্যা লেখে আর কার কাজ সেটা বেছে দেয়। যার কাজ সে নিজের ID দিয়ে ঢুকে শুধু নিজের সমস্যাগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। শিটে সব খোলা/বন্ধ হিসাব জমা থাকে।

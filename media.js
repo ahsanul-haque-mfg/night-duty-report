@@ -258,5 +258,22 @@
     return "downloaded";
   }
 
-  window.NDR_MEDIA = { LIM, readVideo, thumbsHtml, labelVideos, markedThumbs, videoFiles, buildPdf, jpegPdf, prepare, send, download };
+  // Small copy of a photo for the sheet (owner sees it on My Findings). Shrinks until it is under ~30 KB of text.
+  async function smallPhoto(src) {
+    try {
+      const img = await loadImg(src), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      if (!iw || !ih) return "";
+      let side = 360, q = 0.6, out = "";
+      for (let i = 0; i < 6; i++) {
+        const s = Math.min(1, side / Math.max(iw, ih)), w = Math.round(iw * s), h = Math.round(ih * s);
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+        out = c.toDataURL("image/jpeg", q);
+        if (out.length < 30000) return out;
+        side = Math.round(side * 0.8); q = Math.max(0.4, q - 0.05);
+      }
+      return "";
+    } catch (e) { return ""; }
+  }
+  window.NDR_MEDIA = { LIM, smallPhoto, readVideo, thumbsHtml, labelVideos, markedThumbs, videoFiles, buildPdf, jpegPdf, prepare, send, download };
 })();

@@ -33,9 +33,14 @@
     } catch (e) { /* offline or blocked: keep the queue, try again later */ }
     sending = false;
   }
+  // Phone storage full: keep the text, drop the small photos (they are only a convenience)
+  function saveQ(q) {
+    try { localStorage.setItem(QKEY, JSON.stringify(q)); }
+    catch (e) { q.forEach((i) => (i.rows || []).forEach((r) => delete r.thumb)); setJ(QKEY, q); }
+  }
   function push(item) {
     if (!URL_) return;
-    try { const q = getJ(QKEY, []); q.push(item); setJ(QKEY, q.slice(-MAX)); setTimeout(flush, 0); } catch (e) { /* never break the page */ }
+    try { const q = getJ(QKEY, []); q.push(item); saveQ(q.slice(-MAX)); setTimeout(flush, 0); } catch (e) { /* never break the page */ }
   }
 
   // ---------------- User ID gate ----------------
@@ -59,8 +64,8 @@
     $("gateMsg").textContent = msg || "";
   }
   const hideGate = () => $("gate").classList.add("hidden");
-  async function check(id, view) {
-    const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}${view ? "&view=" + view : ""}`, { cache: "no-store" });
+  async function check(id, view, f) {
+    const r = await fetch(`${URL_}?id=${encodeURIComponent(id)}${view ? "&view=" + view : ""}${f ? "&f=" + encodeURIComponent(f) : ""}`, { cache: "no-store" });
     return r.json();
   }
   function accept(a) {
@@ -113,9 +118,9 @@
     on: !!URL_,
     user: () => { const u = me(); return u && !u.blocked ? u : null; },
     // Open findings for the "My Findings" screen: view "mine" or "all" (Admin). Needs internet.
-    async list(view) {
+    async list(view, f) {
       const u = me(); if (!URL_ || !u || u.blocked) return { ok: false, reason: "no id" };
-      return check(u.id, view);
+      return check(u.id, view, f);
     },
     // Owner feedback: [{ id, action, status, after, to }]. Queued like the other records.
     feedback(rows) {

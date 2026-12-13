@@ -32,9 +32,10 @@ function doGet(e) {
     var p = (e && e.parameter) || {}, u = findUser_(p.id || '');
     if (!u) out = { ok: false, reason: 'unknown' };
     else if (!u.active) out = { ok: false, reason: 'inactive' };
-    else if (p.view === 'mine') out = { ok: true, rows: openFindings_(function (r) { return r.ownerId === u.id; }) };
-    else if (p.view === 'all') out = u.role === 'Admin' ? { ok: true, rows: openFindings_(function () { return true; }) }
+    else if (p.view === 'mine') out = { ok: true, rows: openFindings_(function (r) { return r.ownerId === u.id; }, true) };
+    else if (p.view === 'all') out = u.role === 'Admin' ? { ok: true, rows: openFindings_(function () { return true; }, false) }
       : { ok: false, reason: 'not admin' };
+    else if (p.view === 'photo') out = { ok: true, thumb: photo_(u, p.f) };
     else out = { ok: true, id: u.id, name: u.name, company: u.company, area: u.area, role: u.role,
       findings: u.findings, people: people_(u.company), catOwners: catOwners_(u.company) };
   } catch (err) {
@@ -160,11 +161,13 @@ function upsertFindings_(rows) {
       var keep = [cur[0] && cur[0] !== 'Unassigned' ? cur[0] : (txt_(r.owner) || cur[0]), cur[1] || txt_(r.action), cur[2] || due];
       sh.getRange(row, 9, 1, 3).setValues([keep]);
       if (!curId && r.ownerId) sh.getRange(row, 16).setValue(key_(r.ownerId));
+      if (thumb_(r.thumb) && !sh.getRange(row, 19).getValue()) sh.getRange(row, 19).setValue(thumb_(r.thumb));
     } else {
       row = next++; ids[id] = row;
       sh.getRange(row, 1, 1, 12).setValues([base.concat([txt_(r.owner) || 'Unassigned', txt_(r.action), due,
         r.status === 'OK' ? 'No action' : 'Open'])]);
       if (r.ownerId) sh.getRange(row, 16).setValue(key_(r.ownerId));
+      if (thumb_(r.thumb)) sh.getRange(row, 19).setValue(thumb_(r.thumb));
       sh.getRange(row, 15).setFormula('=IF(B' + row + '="","",IF(M' + row + '<>"",M' + row + ',TODAY())-INT(B' + row + '))');
     }
   });
@@ -175,20 +178,26 @@ function findingRows_() {
   var sh = SpreadsheetApp.getActive().getSheetByName(FINDINGS_TAB);
   var last = sh ? sh.getLastRow() : 0;
   if (last < FINDINGS_FIRST_ROW) return { sh: sh, rows: [] };
-  var vals = sh.getRange(FINDINGS_FIRST_ROW, 1, last - FINDINGS_FIRST_ROW + 1, 18).getValues();
+  var vals = sh.getRange(FINDINGS_FIRST_ROW, 1, last - FINDINGS_FIRST_ROW + 1, 19).getValues();
   return { sh: sh, rows: vals.map(function (v, i) {
     return { row: FINDINGS_FIRST_ROW + i, id: txt_(v[0]), at: v[1], area: txt_(v[2]), cat: txt_(v[3]), text: txt_(v[4]),
       media: txt_(v[5]), walker: txt_(v[6]), report: txt_(v[7]), owner: txt_(v[8]), action: txt_(v[9]), due: v[10],
-      status: txt_(v[11]) || 'Open', ownerId: key_(v[15]), forwards: txt_(v[16]) };
+      status: txt_(v[11]) || 'Open', ownerId: key_(v[15]), forwards: txt_(v[16]), thumb: String(v[18] || '') };
   }).filter(function (r) { return r.id; }) };
 }
 function iso_(d) { return d instanceof Date ? d.toISOString() : ''; }
-function openFindings_(keep) {
+function openFindings_(keep, withPhoto) {
   return findingRows_().rows.filter(function (r) { return !DONE[r.status] && keep(r); }).slice(-300)
     .map(function (r) {
-      return { id: r.id, at: iso_(r.at), area: r.area, cat: r.cat, text: r.text, media: r.media, walker: r.walker,
+      return { thumb: withPhoto ? r.thumb : '', hasPhoto: !!r.thumb, id: r.id, at: iso_(r.at), area: r.area, cat: r.cat, text: r.text, media: r.media, walker: r.walker,
         report: r.report, owner: r.owner, ownerId: r.ownerId, action: r.action, due: iso_(r.due), status: r.status, forwards: r.forwards };
     });
+}
+// Small before photo (about 20 KB, made on the phone). Only a JPEG data address under the cell limit is kept.
+function thumb_(t) { t = String(t || ''); return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(t) && t.length < 45000 ? t : ''; }
+function photo_(u, id) {
+  var r = findingRows_().rows.filter(function (x) { return x.id === txt_(id); })[0];
+  return r && (r.ownerId === u.id || u.role === 'Admin') ? r.thumb : '';
 }
 function stamp_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd-MMM HH:mm'); }
 // rows: [{id, action, status: "In progress"|"Closed", after, to}]  (to = forward / assign to this User ID)
