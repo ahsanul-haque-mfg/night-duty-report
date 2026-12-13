@@ -55,6 +55,8 @@
   .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
   .thumbs .t { position: relative; width: 64px; height: 64px; border-radius: 6px; overflow: hidden; background: #ddd; }
   .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumbs .t .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 26px; height: 26px;
+    border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .thumbs .x { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border-radius: 50%;
     background: rgba(0,0,0,.65); color: #fff; font-size: 14px; line-height: 22px; }
   .empty { text-align: center; color: var(--muted); padding: 22px 8px; }
@@ -259,6 +261,8 @@
   </section>
   <input id="gwCam" type="file" accept="image/*" capture="environment" class="hidden">
   <input id="gwGal" type="file" accept="image/*" multiple class="hidden">
+  <input id="gwVidCam" type="file" accept="video/*" capture="environment" class="hidden">
+  <input id="gwVidGal" type="file" accept="video/*" class="hidden">
   <div class="credit-foot hidden" id="gwCredit"></div>
 </main>
 
@@ -273,9 +277,11 @@
 <dialog id="xDialog">
   <div class="d-head" id="xTitle">Add Finding</div>
   <div class="d-body">
-    <label>1. Photo</label>
+    <label>1. Photo / video <span class="hint">(video: short clip, up to 60 s)</span></label>
     <div class="photo-btns"><button type="button" class="btn-secondary" id="xCam">📷 Camera</button>
       <button type="button" class="btn-secondary" id="xGal">🖼 Gallery</button></div>
+    <div class="photo-btns"><button type="button" class="btn-secondary" id="xVidCam">🎥 Record video</button>
+      <button type="button" class="btn-secondary" id="xVidGal">🎞 Pick video</button></div>
     <div class="thumbs" id="xThumbs"></div>
     <label>2. Category</label>
     <div class="chips" id="xCats"></div>
@@ -328,6 +334,13 @@
       </div>
       <input id="camInput" type="file" accept="image/*" capture="environment" class="hidden">
       <input id="galInput" type="file" accept="image/*" multiple class="hidden">
+      <label>Video <span class="hint">(optional, short clip up to 60 seconds)</span></label>
+      <div class="photo-btns">
+        <button type="button" class="btn-secondary" id="vidCamBtn">🎥 Record video</button>
+        <button type="button" class="btn-secondary" id="vidGalBtn">🎞 Pick video</button>
+      </div>
+      <input id="vidCamInput" type="file" accept="video/*" capture="environment" class="hidden">
+      <input id="vidGalInput" type="file" accept="video/*" class="hidden">
       <div class="thumbs" id="fThumbs"></div>
       <div class="err" id="fErr"></div>
     </div>
@@ -425,9 +438,10 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=20"></script>
+<script src="config.js?v=21"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="app.js?v=20"></script>
-<script src="gemba.js?v=20"></script>
+<script src="media.js?v=21"></script>
+<script src="app.js?v=21"></script>
+<script src="gemba.js?v=21"></script>
 </body>
 </html>

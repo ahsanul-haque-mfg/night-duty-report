@@ -79,6 +79,7 @@
     clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms);
   }
   const busy = (on, msg) => { $("busy").textContent = msg || "Working..."; $("busy").classList.toggle("hidden", !on); };
+  const MEDIA = window.NDR_MEDIA;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const clean = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -201,7 +202,7 @@
           <div class="body">
             <div class="floor">${esc(f.floor || "")}</div>
             <div class="text">${esc(f.text)}</div>
-            <div class="thumbs">${f.photos.map((p) => `<div class="t"><img src="${p.data}" alt=""></div>`).join("")}</div>
+            <div class="thumbs">${MEDIA.thumbsHtml(f.photos, f.videos)}</div>
           </div>
           <div class="actions">
             <button class="btn-secondary" data-edit="${f.id}">Edit</button>
@@ -283,18 +284,18 @@
   $("qInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); quickAdd(); } });
 
   function renderThumbs() {
-    $("fThumbs").innerHTML = editing.photos.map((p, i) =>
-      `<div class="t"><img src="${p.data}" alt=""><button type="button" class="x" data-rm="${i}">×</button></div>`).join("");
+    $("fThumbs").innerHTML = MEDIA.thumbsHtml(editing.photos, editing.videos, "data-rm", "data-vrm");
   }
   $("fThumbs").addEventListener("click", (e) => {
+    const v = e.target.closest("[data-vrm]"); if (v) { editing.videos.splice(+v.dataset.vrm, 1); return renderThumbs(); }
     const b = e.target.closest("[data-rm]"); if (!b) return;
     editing.photos.splice(+b.dataset.rm, 1); renderThumbs();
   });
-  const snap = () => JSON.stringify([$("fBuilding").value, $("fFloor").value, $("fText").value.trim(), editing.photos.length]);
+  const snap = () => JSON.stringify([$("fBuilding").value, $("fFloor").value, $("fText").value.trim(), editing.photos.length, editing.videos.length]);
   function openDialog(id) {
     const src = id ? state.findings.find((f) => f.id === id) : null;
     const lastB = state.findings.length ? state.findings[state.findings.length - 1].building : "";
-    editing = src ? { ...src, photos: [...src.photos] } : { id: null, building: lastB, floor: "", text: "", photos: [] };
+    editing = src ? { ...src, photos: [...src.photos], videos: [...(src.videos || [])] } : { id: null, building: lastB, floor: "", text: "", photos: [], videos: [] };
     $("fTitle").textContent = src ? "Edit Finding" : "Add Finding";
     fillBuildings(editing.building); fillFloors(editing.building, editing.floor); hideQuick();
     $("fText").value = editing.text; $("fErr").textContent = ""; renderThumbs();
@@ -327,13 +328,29 @@
       if (failed.length) $("fErr").textContent = `${failed.length} photo(s) could not be added. ` + failed.join("; ");
     });
   }
+  // Video: record now with the camera, or pick a clip from the gallery later
+  $("vidCamBtn").addEventListener("click", () => $("vidCamInput").click());
+  $("vidGalBtn").addEventListener("click", () => $("vidGalInput").click());
+  for (const inp of ["vidCamInput", "vidGalInput"]) {
+    $(inp).addEventListener("change", async (e) => {
+      const files = [...e.target.files]; e.target.value = "";
+      if (!files.length || !editing) return;
+      $("fErr").textContent = ""; const failed = [];
+      for (const file of files) {
+        busy(true, "Adding video...");
+        try { editing.videos.push(await MEDIA.readVideo(file)); } catch (err) { failed.push(err.message); }
+      }
+      busy(false); renderThumbs();
+      if (failed.length) $("fErr").textContent = "Video not added: " + failed.join("; ");
+    });
+  }
   $("fForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     editing.building = $("fBuilding").value; editing.floor = $("fFloor").value; editing.text = $("fText").value.trim();
     if (!editing.building) return ($("fErr").textContent = "Select a building.");
     if (!editing.floor && hasFloors(editing.building)) return ($("fErr").textContent = "Select a floor / area.");
     if (!editing.text) return ($("fErr").textContent = "Write the finding.");
-    if (!editing.photos.length &&
+    if (!editing.photos.length && !editing.videos.length &&
         !(await ask({ title: "No photo added", message: "Save this finding without a photo?", ok: "Save anyway" }))) return;
     if (editing.id) {
       const i = state.findings.findIndex((f) => f.id === editing.id); state.findings[i] = editing;
@@ -532,6 +549,9 @@
     ws.getRow(r).height = 24; r++;
 
     const sorted = sortedFindings();
+    const vLabel = MEDIA.labelVideos(sorted), vPic = await MEDIA.markedThumbs(sorted, vLabel);
+    const pics = (f) => [...f.photos, ...(f.videos || []).map((v) => vPic.get(v.id))];
+    const vNote = (f) => (f.videos && f.videos.length ? `\n🎥 Video ${f.videos.map((v) => vLabel.get(v.id)).join(", ")} (sent with this report)` : "");
     const nBuildings = new Set(sorted.map((f) => f.building)).size;
     const nPhotos = sorted.reduce((s, f) => s + f.photos.length, 0);
     const info = [
@@ -581,7 +601,7 @@
     };
     for (const f of sorted) {
       sl++;
-      const nRows = Math.max(1, Math.ceil(f.photos.length / per));
+      const fp = pics(f), nRows = Math.max(1, Math.ceil(fp.length / per));
       const r0 = r, r1 = r + nRows - 1;
       const key = f.building + "|" + (f.floor || "");
       if (key !== flKey) {
@@ -591,7 +611,7 @@
       }
       if (f.building !== bName) { closeBuilding(r0 - 1); bStart = r0; bName = f.building; shade = !shade; }
       for (let rr = r0; rr <= r1; rr++) {
-        ws.getRow(rr).height = f.photos.length ? ROW_PT : 32;
+        ws.getRow(rr).height = fp.length ? ROW_PT : 32;
         for (let c = 1; c <= lastCol; c++) {
           const cell = ws.getCell(rr, c); cell.border = box;
           if (c <= 3 && shade) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2F6FB" } };
@@ -599,14 +619,14 @@
       }
       ws.getCell(r0, 1).value = sl;
       ws.getCell(r0, 2).value = f.building;
-      ws.getCell(r0, 4).value = f.text;
+      ws.getCell(r0, 4).value = f.text + vNote(f);
       if (nRows > 1) { ws.mergeCells(r0, 1, r1, 1); ws.mergeCells(r0, 4, r1, 4); }
       ws.getCell(r0, 1).alignment = { horizontal: "center", vertical: "middle" };
       ws.getCell(r0, 2).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
       ws.getCell(r0, 2).font = { bold: true, color: { argb: navy } };
       ws.getCell(r0, 4).alignment = { vertical: "middle", wrapText: true };
 
-      f.photos.forEach((p, i) => {
+      fp.forEach((p, i) => {
         const rr = r0 + Math.floor(i / per), cc = 5 + (i % per); // 1-based
         const s = Math.min(boxW / p.w, boxH / p.h);
         const w = p.w * s, h = p.h * s;
@@ -649,24 +669,37 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
+  // Video clips of the report as files (V1, V2 ... match the labels in the report)
+  function reportVideos() {
+    const s = sortedFindings(), safe = state.officer.trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "_").slice(0, 20) || "Officer";
+    return MEDIA.videoFiles(s, MEDIA.labelVideos(s), `Control_Duty_${state.date}_${safe}`);
+  }
+  // Same report as a PDF (used where the phone cannot send an Excel file into WhatsApp)
+  async function buildPdf(xlsxName) {
+    const s = sortedFindings(), vLabel = MEDIA.labelVideos(s), vPic = await MEDIA.markedThumbs(s, vLabel);
+    const groups = [];
+    s.forEach((f, i) => {
+      if (!groups.length || groups[groups.length - 1].name !== f.building) groups.push({ name: f.building, items: [] });
+      groups[groups.length - 1].items.push({ sl: i + 1, meta: f.floor || "", text: f.text +
+        (f.videos && f.videos.length ? `\n🎥 Video ${f.videos.map((v) => vLabel.get(v.id)).join(", ")} (sent with this report)` : ""),
+        pics: [...f.photos, ...(f.videos || []).map((v) => vPic.get(v.id))] });
+    });
+    return MEDIA.buildPdf({ title: CFG.reportTitle, company: CFG.companyName,
+      info: [["Duty Officer", state.officer.trim()], ["Date", fmtDate(state.date)], ["Accompanied By", state.team.trim() || "-"],
+        ["Summary", `${s.length} findings, ${new Set(s.map((f) => f.building)).size} buildings`]],
+      groups, foot: `Report created ${new Date().toLocaleString("en-GB")}` }, xlsxName.replace(/\.xlsx$/, ".pdf"));
+  }
   // Web apps cannot open WhatsApp or Gmail directly with an attachment, so both buttons open the
-  // phone's share menu with the Excel attached; the user taps WhatsApp or the mail app there.
-  async function shareFile(file, via) {
+  // phone's share menu with the report (and any video clips) attached; the user taps WhatsApp or mail there.
+  async function shareFile(pack, via) {
     const subject = `Control Duty Report - ${fmtDate(state.date)} - ${state.officer.trim()}`;
-    const body = `${subject}\n${state.findings.length} findings. Excel report attached.`;
-    if (via === "dl") { download(file); return toast(`Saved: ${file.name}`); }
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      toast(via === "mail" ? "Select Gmail / Outlook / Mail" : "Select WhatsApp", 3000);
-      try {
-        await navigator.share({ files: [file], title: subject, text: via === "mail" ? body : subject });
-        markExported(); return;
-      } catch (e) { if (e.name === "AbortError") return; }
+    const body = `${subject}\n${state.findings.length} findings. Report attached.`;
+    if (via === "dl") {
+      download(pack.xlsx); pack.vids.forEach(MEDIA.download);
+      return toast(`Saved: ${pack.xlsx.name}${pack.vids.length ? ` + ${pack.vids.length} video(s)` : ""}`);
     }
-    download(file);
-    if (via === "mail") {
-      location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      toast("File downloaded. Attach it to the email.", 5000);
-    } else toast("File downloaded. Attach it in WhatsApp.", 5000);
+    const r = await MEDIA.send(pack, via, subject, body, toast);
+    if (r !== "cancelled") markExported();
   }
 
   // ---------------- Review before sending ----------------
@@ -679,21 +712,25 @@
     const err = validate();
     if (err) return toast(err, 3000);
     const file = await makeFile(); if (!file) return;
-    review = { via, file };
-    const list = sortedFindings(), noPhoto = list.filter((f) => !f.photos.length).length;
-    const nPh = list.reduce((a, f) => a + f.photos.length, 0);
+    const vids = reportVideos();
+    busy(true, "Preparing report...");
+    const pack = via === "dl" ? { xlsx: file, vids, pdf: null } : await MEDIA.prepare(file, vids, () => buildPdf(file.name));
+    busy(false);
+    review = { via, pack };
+    const list = sortedFindings(), noPhoto = list.filter((f) => !f.photos.length && !(f.videos || []).length).length;
+    const nPh = list.reduce((a, f) => a + f.photos.length, 0), nV = list.reduce((a, f) => a + (f.videos || []).length, 0);
     let html = `<div class="rv-head">
       <div><span>Duty Officer</span><b>${esc(state.officer.trim())}</b></div>
       <div><span>Date</span><b>${esc(fmtDate(state.date))}</b></div>
       <div><span>Accompanied By</span><b>${esc(state.team.trim() || "-")}</b></div>
-      <div><span>Total</span><b>${list.length} findings, ${nPh} photos</b></div></div>`;
+      <div><span>Total</span><b>${list.length} findings, ${nPh} photos${nV ? `, ${nV} videos` : ""}</b></div></div>`;
     if (noPhoto) html += `<div class="rv-warn">⚠ ${noPhoto} finding(s) have no photo.</div>`;
     let last = null, n = 0;
     for (const f of list) {
       if (f.building !== last) { html += `<div class="group-title">${esc(f.building)}</div>`; last = f.building; }
       html += `<div class="rv-item"><div class="rv-n">${++n}</div><div class="body">
           <div class="floor">${esc(f.floor || "-")}</div><div class="text">${esc(f.text)}</div>
-          <div class="thumbs sm">${f.photos.map((p) => `<div class="t"><img src="${p.data}" alt=""></div>`).join("")}</div></div>
+          <div class="thumbs sm">${MEDIA.thumbsHtml(f.photos, f.videos)}</div></div>
         <button class="btn-secondary sm" data-redit="${f.id}">Edit</button></div>`;
     }
     $("rBody").innerHTML = html;
@@ -709,8 +746,8 @@
   $("rBack").addEventListener("click", () => { $("rDialog").close(); review = null; });
   $("rOk").addEventListener("click", () => {
     if (!review) return;
-    const { file, via } = review; review = null; $("rDialog").close();
-    shareFile(file, via); // called directly from the tap, so the share menu is allowed to open
+    const { pack, via } = review; review = null; $("rDialog").close();
+    shareFile(pack, via); // called directly from the tap, so the share menu is allowed to open
   });
   $("dlBtn").addEventListener("click", () => openReview("dl"));
   $("waBtn").addEventListener("click", () => openReview("wa"));

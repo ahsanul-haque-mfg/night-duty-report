@@ -5,7 +5,7 @@
   "use strict";
   const CFG = window.APP_CONFIG, G = CFG.gemba, UI = window.NDR_UI;
   const $ = (id) => document.getElementById(id);
-  const { toast, ask, busy, compress, esc } = UI;
+  const { toast, ask, busy, compress, esc } = UI, MEDIA = window.NDR_MEDIA;
 
   // ---------------- Switch between the two reports ----------------
   const VIEWS = {
@@ -181,7 +181,7 @@
           <div class="floor">${hhmm(f.at)}${f.status ? ` · <span class="st st-${f.status}">${ST[f.status]}</span>` : ""}</div>
           <div class="text">${esc(f.text)}</div>
           ${f.action || f.owner || f.due ? `<div class="muted sm">${[f.action && "Action: " + esc(f.action), f.owner && "Owner: " + esc(f.owner), f.due && "Due: " + esc(f.due)].filter(Boolean).join(" · ")}</div>` : ""}
-          <div class="thumbs">${f.photos.map((p) => `<div class="t"><img src="${p.data}" alt=""></div>`).join("")}</div>
+          <div class="thumbs">${MEDIA.thumbsHtml(f.photos, f.videos)}</div>
         </div>
         <div class="actions"><button class="btn-secondary" data-ed="${f.id}">Edit</button>
           <button class="btn-ghost" data-del="${f.id}">Delete</button></div></div>`;
@@ -198,11 +198,11 @@
 
   // ---------------- Add / edit finding: photo -> category -> text ----------------
   let ex = null, exSnap = "";
-  const snap = () => JSON.stringify([ex.cat, ex.status, $("x_text").value.trim(), ex.photos.length]);
+  const snap = () => JSON.stringify([ex.cat, ex.status, $("x_text").value.trim(), ex.photos.length, ex.videos.length]);
   function openF(id) {
     const src = gw.findings.find((x) => x.id === id);
     const lastCat = gw.findings.length ? gw.findings[gw.findings.length - 1].cat : "";
-    ex = src ? { ...src, photos: [...src.photos] } : { id: null, at: 0, cat: lastCat, text: "", status: "", action: "", owner: "", due: "", photos: [] };
+    ex = src ? { ...src, photos: [...src.photos], videos: [...(src.videos || [])] } : { id: null, at: 0, cat: lastCat, text: "", status: "", action: "", owner: "", due: "", photos: [], videos: [] };
     $("xTitle").textContent = src ? `Edit Finding · ${hhmm(src.at)}` : "Add Finding";
     for (const f of ["text", "action", "owner", "due"]) $("x_" + f).value = ex[f] || "";
     $("xMore").open = !!(ex.action || ex.owner || ex.due);
@@ -211,14 +211,29 @@
   function paintF() {
     $("xCats").innerHTML = CATS.map((c) => `<button type="button" class="pick" data-xcat="${esc(c)}" aria-pressed="${c === ex.cat}">${esc(c)}</button>`).join("");
     for (const b of document.querySelectorAll("[data-xst]")) b.setAttribute("aria-pressed", b.dataset.xst === ex.status);
-    $("xThumbs").innerHTML = ex.photos.map((p, i) => `<div class="t"><img src="${p.data}" alt=""><button type="button" class="x" data-xrm="${i}">×</button></div>`).join("");
+    $("xThumbs").innerHTML = MEDIA.thumbsHtml(ex.photos, ex.videos, "data-xrm", "data-xvrm");
   }
   $("xCats").addEventListener("click", (e) => { const b = e.target.closest("[data-xcat]"); if (b) { ex.cat = b.dataset.xcat; paintF(); } });
   $("xStatus").addEventListener("click", (e) => {
     const b = e.target.closest("[data-xst]"); if (!b) return;
     ex.status = ex.status === b.dataset.xst ? "" : b.dataset.xst; paintF(); // tap again to clear
   });
-  $("xThumbs").addEventListener("click", (e) => { const b = e.target.closest("[data-xrm]"); if (b) { ex.photos.splice(+b.dataset.xrm, 1); paintF(); } });
+  $("xThumbs").addEventListener("click", (e) => {
+    const v = e.target.closest("[data-xvrm]"); if (v) { ex.videos.splice(+v.dataset.xvrm, 1); return paintF(); }
+    const b = e.target.closest("[data-xrm]"); if (b) { ex.photos.splice(+b.dataset.xrm, 1); paintF(); }
+  });
+  // Video: record now with the camera, or pick a clip later
+  $("xVidCam").addEventListener("click", () => $("gwVidCam").click());
+  $("xVidGal").addEventListener("click", () => $("gwVidGal").click());
+  for (const id of ["gwVidCam", "gwVidGal"]) {
+    $(id).addEventListener("change", async (e) => {
+      const files = [...e.target.files]; e.target.value = ""; if (!files.length || !ex) return;
+      $("xErr").textContent = ""; const failed = [];
+      for (const f of files) { busy(true, "Adding video..."); try { ex.videos.push(await MEDIA.readVideo(f)); } catch (err) { failed.push(err.message); } }
+      busy(false); paintF();
+      if (failed.length) $("xErr").textContent = "Video not added: " + failed.join("; ");
+    });
+  }
   $("gwAddF").addEventListener("click", () => {
     if (!gw.area) { toast("Select the area first."); $("gwAreas").scrollIntoView({ block: "center" }); return; }
     openF(null);
@@ -243,7 +258,7 @@
     for (const f of ["text", "action", "owner", "due"]) ex[f] = $("x_" + f).value.trim();
     if (!ex.cat) return ($("xErr").textContent = "Pick a category.");
     if (!ex.text) return ($("xErr").textContent = "Write the finding (one line is enough).");
-    if (!ex.photos.length && !(await ask({ title: "No photo added", message: "Save this finding without a photo?", ok: "Save anyway" }))) return;
+    if (!ex.photos.length && !ex.videos.length && !(await ask({ title: "No photo added", message: "Save this finding without a photo?", ok: "Save anyway" }))) return;
     if (ex.id) gw.findings[gw.findings.findIndex((x) => x.id === ex.id)] = ex;
     else { ex.id = uid(); ex.at = Date.now(); gw.findings.push(ex); } // time stamped automatically
     $("xDialog").close(); renderList(); save(true); toast("Finding saved");
@@ -281,7 +296,9 @@
       alignment: { horizontal: "center", vertical: "middle" } });
     ws.getRow(r).height = 24; r++;
 
-    const fs = sorted(), ok = fs.filter((f) => f.status === "ok").length, ng = fs.filter((f) => f.status === "ng").length;
+    const fs = sorted(), vLabel = MEDIA.labelVideos(fs), vPic = await MEDIA.markedThumbs(fs, vLabel);
+    const pics = (f) => [...f.photos, ...(f.videos || []).map((v) => vPic.get(v.id))];
+    const ok = fs.filter((f) => f.status === "ok").length, ng = fs.filter((f) => f.status === "ng").length;
     const times = fs.map((f) => f.at).sort((a, b) => a - b);
     const info = [
       ["Walked By:", gw.walker.trim(), "Date:", `${fmtDate(gw.date)} · ${hhmm(times[0])}–${hhmm(times[times.length - 1])}`],
@@ -310,19 +327,19 @@
         Object.assign(ws.getCell(r, 1), { value: cat, font: { bold: true, color: { argb: navy } }, fill: fill("FFDCE6F2"), border: box });
         ws.getRow(r).height = 20; r++;
       }
-      const n = Math.max(1, Math.ceil(f.photos.length / per)), r0 = r, r1 = r + n - 1;
+      const fp = pics(f), n = Math.max(1, Math.ceil(fp.length / per)), r0 = r, r1 = r + n - 1;
       for (let rr = r0; rr <= r1; rr++) {
-        ws.getRow(rr).height = f.photos.length ? ROW_PT : 32;
+        ws.getRow(rr).height = fp.length ? ROW_PT : 32;
         for (let c = 1; c <= last; c++) ws.getCell(rr, c).border = box;
       }
-      const extra = [f.action && "Action: " + f.action, f.owner && "Owner: " + f.owner, f.due && "Due: " + fmtDate(f.due)].filter(Boolean).join("\n");
+      const extra = [videoNote(f, vLabel), f.action && "Action: " + f.action, f.owner && "Owner: " + f.owner, f.due && "Due: " + fmtDate(f.due)].filter(Boolean).join("\n");
       [++sl, hhmm(f.at), ST[f.status] || "-", f.text + (extra ? "\n" + extra : "")].forEach((v, j) => {
         if (n > 1) ws.mergeCells(r0, j + 1, r1, j + 1);
         Object.assign(ws.getCell(r0, j + 1), { value: v, alignment: { vertical: "middle", wrapText: true, horizontal: j < 3 ? "center" : "left" } });
       });
       if (f.status === "ng") Object.assign(ws.getCell(r0, 3), { font: { bold: true, color: { argb: "FFC0392B" } }, fill: fill("FFFDECEA") });
       if (f.status === "ok") ws.getCell(r0, 3).font = { bold: true, color: { argb: "FF1E7E34" } };
-      f.photos.forEach((p, k) => {
+      fp.forEach((p, k) => {
         const rr = r0 + Math.floor(k / per), cc = 5 + (k % per), sc = Math.min(bw / p.w, bh / p.h), w = p.w * sc, h = p.h * sc;
         ws.addImage(wb.addImage({ base64: p.data, extension: "jpeg" }), {
           tl: { col: cc - 1 + (colPx - w) / 2 / colPx, row: rr - 1 + (rowPx - h) / 2 / rowPx }, ext: { width: w, height: h }, editAs: "oneCell" });
@@ -349,19 +366,47 @@
     const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  $("gwDl").addEventListener("click", async () => { const f = await makeFile(); if (f) { download(f); toast("Saved: " + f.name); } });
+  $("gwDl").addEventListener("click", async () => {
+    const f = await makeFile(); if (!f) return;
+    const vids = reportVideos(); download(f); vids.forEach(MEDIA.download);
+    toast("Saved: " + f.name + (vids.length ? ` + ${vids.length} video(s)` : ""));
+  });
+  const videoNote = (f, vLabel) => (f.videos && f.videos.length ? `🎥 Video ${f.videos.map((v) => vLabel.get(v.id)).join(", ")} (sent with this report)` : "");
+  const baseName = () => `Gemba_${gw.date}_${gw.area.trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "_").slice(0, 20) || "Area"}`;
+  function reportVideos() { const s = sorted(); return MEDIA.videoFiles(s, MEDIA.labelVideos(s), baseName()); }
+  // Same report as a PDF (for phones that cannot send an Excel file into WhatsApp)
+  async function buildPdf(xlsxName) {
+    const s = sorted(), vLabel = MEDIA.labelVideos(s), vPic = await MEDIA.markedThumbs(s, vLabel);
+    const ok = s.filter((f) => f.status === "ok").length, ng = s.filter((f) => f.status === "ng").length;
+    const times = s.map((f) => f.at).sort((a, b) => a - b), groups = [];
+    s.forEach((f, i) => {
+      if (!groups.length || groups[groups.length - 1].name !== f.cat) groups.push({ name: f.cat, items: [] });
+      const extra = [videoNote(f, vLabel), f.action && "Action: " + f.action, f.owner && "Owner: " + f.owner, f.due && "Due: " + fmtDate(f.due)].filter(Boolean).join("\n");
+      groups[groups.length - 1].items.push({ sl: i + 1, meta: hhmm(f.at) + (f.status ? " · " + ST[f.status] : ""),
+        metaColor: f.status === "ng" ? "#C0392B" : f.status === "ok" ? "#1E7E34" : "", text: f.text + (extra ? "\n" + extra : ""),
+        pics: [...f.photos, ...(f.videos || []).map((v) => vPic.get(v.id))] });
+    });
+    return MEDIA.buildPdf({ title: G.reportTitle, company: CFG.companyName,
+      info: [["Walked By", gw.walker.trim()], ["Date", `${fmtDate(gw.date)} · ${hhmm(times[0])}–${hhmm(times[times.length - 1])}`],
+        ["Area", gw.area + (gw.zone.trim() ? " · " + gw.zone.trim() : "")],
+        ["Summary", `${s.length} findings${ng ? `, ${ng} Not OK` : ""}${ok ? `, ${ok} OK` : ""}`]],
+      groups, foot: `Report created ${new Date().toLocaleString("en-GB")}` }, xlsxName.replace(/\.xlsx$/, ".pdf"));
+  }
+  // Report is prepared first; the Send tap on the confirm box then opens the share menu straight away
+  // (a phone only opens the share menu right after a tap).
   async function share(via) {
     const file = await makeFile(); if (!file) return;
+    const vids = reportVideos();
+    busy(true, "Preparing report...");
+    const pack = await MEDIA.prepare(file, vids, () => buildPdf(file.name));
+    busy(false);
+    const nPh = gw.findings.reduce((a, f) => a + f.photos.length, 0);
+    if (!(await ask({ title: via === "mail" ? "Send by email" : "Send on WhatsApp", ok: "Send",
+      message: `${esc(gw.area)}: <b>${gw.findings.length} findings</b>, ${nPh} photos${vids.length ? `, ${vids.length} video(s)` : ""}.` }))) return;
     const subject = `Gemba Walk Report - ${gw.area} - ${fmtDate(gw.date)} - ${gw.walker.trim()}`;
-    const body = `${subject}\n${gw.findings.length} findings. Excel report attached.`;
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      toast(via === "mail" ? "Select Gmail / Outlook / Mail" : "Select WhatsApp", 3000);
-      try { await navigator.share({ files: [file], title: subject, text: via === "mail" ? body : subject }); markExported(); return; }
-      catch (e) { if (e.name === "AbortError") return; }
-    }
-    download(file);
-    if (via === "mail") { location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; toast("File downloaded. Attach it to the email.", 5000); }
-    else toast("File downloaded. Attach it in WhatsApp.", 5000);
+    const body = `${subject}\n${gw.findings.length} findings. Report attached.`;
+    const r = await MEDIA.send(pack, via, subject, body, toast);
+    if (r !== "cancelled") markExported();
   }
   $("gwWa").addEventListener("click", () => share("wa"));
   $("gwMail").addEventListener("click", () => share("mail"));

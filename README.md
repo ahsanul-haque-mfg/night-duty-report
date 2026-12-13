@@ -11,6 +11,8 @@ and generate a one-sheet Excel report (photos embedded) to share on WhatsApp.
 - Visible creator credit at the bottom of the app; tap for contact (call, WhatsApp).
 - Review screen before every send: check details, edit any finding, then confirm.
 - Second tab: Gemba Walk Report for any area (photo + category + short finding, time stamped, optional OK/Not OK), Excel grouped by category.
+- Video clips (record or pick, up to 60 s / 25 MB each) on any finding; the report shows the first frame marked V1, V2 and the clips are sent with the report.
+- WhatsApp/Email: report and clips go through the phone share menu. Android Chrome cannot share Excel files, so there the same report is sent as a PDF; Excel stays available via the Excel button.
 - Photos are compressed to ~100 KB each so the Excel stays WhatsApp-friendly.
 
 ## Change buildings / floors
