@@ -158,13 +158,14 @@
     $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : ""; $("u_pin").value = "";
     $("u_idLine").textContent = u ? `User ID: ${u.id}` : "User ID is made when you save.";
     $("u_pinLbl").firstChild.textContent = u ? "Reset PIN " : "Starting PIN ";
-    const list = fillBu(u ? u.bu : "");
+    const list = fillBu(u ? u.bu : ""); buPrev = $("u_bu").value; $("u_newBu").classList.add("hidden");
     if (!u && list.length === 1) $("u_bu").value = list[0];
     const rs = u ? u.roles : ["Walker"];
     for (const b of document.querySelectorAll("#u_role [data-role]")) b.setAttribute("aria-pressed", rs.includes(b.dataset.role));
     $("u_area").value = u ? u.area : ""; $("u_photo").value = u ? u.photo : "";
     $("u_active").checked = u ? u.active : true;
-    $("uErr").textContent = list.length ? "" : "No unit yet: pick “+ New unit” in Business Unit.";
+    $("uErr").textContent = "";
+    if (!list.length) { $("u_newBu").classList.remove("hidden"); $("u_newBuName").value = ""; }
     $("uDialog").showModal();
   }
   function fillBu(sel) {   // unit list + "+ New unit" at the end
@@ -176,17 +177,32 @@
   }
   let buPrev = "";
   $("u_bu").addEventListener("focus", () => { buPrev = $("u_bu").value; });
-  $("u_bu").addEventListener("change", async () => {
+  // "+ New unit": a small box under the list (no pop-up, which some phone browsers close by themselves)
+  $("u_bu").addEventListener("change", () => {
     if ($("u_bu").value !== "__new") { buPrev = $("u_bu").value; return; }
-    const name = (window.prompt("New Business Unit name (e.g. Assembly, IMM)") || "").trim();
-    if (!name) { $("u_bu").value = buPrev; return; }
-    const have = activeUnits().find((x) => x.toLowerCase() === name.toLowerCase());
-    if (have) { fillBu(have); $("uErr").textContent = ""; return; }
-    $("u_bu").disabled = true;
-    const a = await save(L.saveSetting, { type: "Unit", name, active: true }, `Unit “${name}” added ✓`);
-    $("u_bu").disabled = false;
-    fillBu(a ? name : buPrev); if (a) $("uErr").textContent = "";
+    $("u_bu").value = buPrev;
+    $("u_newBu").classList.remove("hidden"); $("u_newBuName").value = ""; $("u_newBuName").focus();
   });
+  async function addUnit() {
+    const name = $("u_newBuName").value.trim().replace(/\s+/g, " ");
+    if (!name) { $("uErr").textContent = "Type the unit name."; return; }
+    const have = activeUnits().find((x) => x.toLowerCase() === name.toLowerCase());
+    if (have) { fillBu(have); buPrev = have; $("u_newBu").classList.add("hidden"); $("uErr").textContent = ""; return; }
+    if (!navigator.onLine) { $("uErr").textContent = "Internet is needed to add a unit."; return; }
+    $("u_newBuAdd").disabled = true; $("uErr").textContent = "Adding...";
+    try {
+      const a = await L.saveSetting({ type: "Unit", name, active: true });
+      if (!a.ok) $("uErr").textContent = a.reason === "signin" ? "Please sign in again." : "Could not add: " + (a.reason || "unknown");
+      else {
+        sets = a.rows || sets; paint();
+        fillBu(name); buPrev = name; $("u_newBu").classList.add("hidden");
+        $("uErr").textContent = ""; toast(`Unit “${name}” added ✓`);
+      }
+    } catch (e) { $("uErr").textContent = "Could not reach the sheet. Try again."; }
+    $("u_newBuAdd").disabled = false;
+  }
+  $("u_newBuAdd").addEventListener("click", addUnit);
+  $("u_newBuName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addUnit(); } });
   $("u_role").addEventListener("click", (e) => {
     const b = e.target.closest("[data-role]"); if (b) b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true");
   });
