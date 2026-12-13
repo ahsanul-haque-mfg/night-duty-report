@@ -1,9 +1,9 @@
-/* Sign-in by a code mailed to the person's Gmail, usage record and Gemba findings record (Google Sheet, Project Tracker).
+/* Sign-in with User ID + PIN, usage record and Gemba findings record (Google Sheet, Project Tracker).
    - Everything here runs only when config.js has a logUrl (the sheet's web-app address). Empty = off,
      and the page works exactly as before, with no sign-in screen.
-   - Sign-in: the person types their Gmail; if it is on the "Users" tab (Admin adds people from the Admin
-     screen) the sheet's script mails a 6-digit code to it. The right code gives the phone a session key for
-     30 days, so people sign in once a month. No passwords.
+   - Sign-in: the person types their User ID and PIN (Admin adds people and sets a starting PIN in the Admin
+     screen; the person chooses their own PIN at first sign-in). The phone keeps a session key for 30 days,
+     so people sign in once a month. PINs are checked and kept (scrambled) only in the sheet's script.
    - Checked again on every open while online: if the Admin switches a person off, the page asks them to
      sign in again and stops. No internet: the phone keeps working with what it already has.
    - Records never block or break the page: rows wait in a small queue on the phone and are sent
@@ -80,52 +80,65 @@
     $("gate").classList.remove("hidden");
     step(1);
     $("gateMsg").textContent = msg || (navigator.onLine ? "" : "Internet is needed to sign in. Connect and try again.");
-    setTimeout(() => $("gEmail").focus(), 50);
+    setTimeout(() => $("gId").focus(), 50);
   }
   const hideGate = () => $("gate").classList.add("hidden");
   function signedOut(msg) { try { localStorage.removeItem(UKEY); } catch (e) { /* */ } paintMe(); fillOwners(null); showGate(msg); }
 
-  function step(n) {   // 1 = type Gmail, 2 = type the code
+  let mode = "first";   // step 2: "first" = choose own PIN at sign-in, "change" = change PIN while signed in
+  function step(n) {
     $("gStep1").classList.toggle("hidden", n !== 1);
     $("gStep2").classList.toggle("hidden", n !== 2);
-    if (n === 2) { $("gCode").value = ""; setTimeout(() => $("gCode").focus(), 50); }
+    if (n === 2) {
+      for (const id of ["gNew1", "gNew2", "gOld"]) $(id).value = "";
+      $("gOld").classList.toggle("hidden", mode !== "change");
+      $("gNewSub").textContent = mode === "change" ? "Change your PIN (4 to 8 digits)." : "First sign-in: choose your own PIN (4 to 8 digits). Keep it to yourself.";
+      setTimeout(() => $(mode === "change" ? "gOld" : "gNew1").focus(), 50);
+    }
   }
-  const why = (a) => a.reason === "not registered" ? "This Gmail is not on the list yet. Ask the admin to add you."
+  const why = (a) => a.reason === "wrong" ? (a.left ? `User ID or PIN is wrong. ${a.left} ${a.left === 1 ? "try" : "tries"} left.` : "User ID or PIN is wrong.")
+    : a.reason === "locked" ? "Too many wrong PINs. Wait 15 minutes, or ask the admin to reset your PIN."
+    : a.reason === "nopin" ? "No PIN set for this ID yet. Ask the admin to set one."
     : a.reason === "inactive" ? "Your access is switched off. Please contact the admin."
-    : a.reason === "email" ? "Type a full Gmail address."
-    : a.reason === "wait" ? "A code was just sent. Wait one minute before asking again."
-    : a.reason === "expired" ? "That code has run out. Tap Send code again."
-    : a.reason === "wrong" ? `Wrong code. ${a.left} ${a.left === 1 ? "try" : "tries"} left.`
+    : a.reason === "pinform" ? "PIN must be 4 to 8 digits."
+    : a.reason === "samepin" ? "Choose a PIN different from the starting one."
     : "Could not sign in. Try again in a minute.";
-  let busy = false;
-  async function sendCode(ev) {
+  let busy = false, held = null;
+  async function signIn(ev) {
     ev && ev.preventDefault();
     if (busy) return;
-    const email = $("gEmail").value.trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("gateMsg").textContent = "Type a full Gmail address."; return; }
-    busy = true; $("gateMsg").textContent = "Sending code...";
-    try {
-      const a = await get({ act: "code", email });
-      if (a.ok || a.reason === "wait") {
-        $("gSent").textContent = email; step(2);
-        $("gateMsg").textContent = a.ok ? "" : why(a);
-      } else $("gateMsg").textContent = why(a);
-    } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
-    busy = false;
-  }
-  async function checkCode(ev) {
-    ev && ev.preventDefault();
-    if (busy) return;
-    const code = $("gCode").value.replace(/\D/g, "");
-    if (code.length !== 6) { $("gateMsg").textContent = "The code has 6 digits."; return; }
+    const id = $("gId").value.trim().toUpperCase(), pin = $("gPin").value.trim();
+    if (!id) { $("gateMsg").textContent = "Type your User ID."; return; }
     busy = true; $("gateMsg").textContent = "Checking...";
     try {
-      const a = await get({ act: "verify", email: $("gSent").textContent, code });
+      const a = await get({ act: "login", id, pin });
       if (a.ok) { $("gateMsg").textContent = ""; accept(a, a.sid); hideGate(); }
-      else { $("gateMsg").textContent = why(a); if (a.reason === "expired") step(1); }
+      else if (a.reason === "newpin") { held = { id, pin }; mode = "first"; $("gateMsg").textContent = ""; step(2); }
+      else $("gateMsg").textContent = why(a);
     } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
     busy = false;
   }
+  async function newPin(ev) {
+    ev && ev.preventDefault();
+    if (busy) return;
+    const n1 = $("gNew1").value.trim(), n2 = $("gNew2").value.trim();
+    if (!/^\d{4,8}$/.test(n1)) { $("gateMsg").textContent = "PIN must be 4 to 8 digits."; return; }
+    if (n1 !== n2) { $("gateMsg").textContent = "The two PINs are not the same."; return; }
+    busy = true; $("gateMsg").textContent = "Saving...";
+    try {
+      if (mode === "change") {
+        const a = await withSid({ act: "pin", pin: $("gOld").value.trim(), newpin: n1 });
+        if (a.ok) { $("gateMsg").textContent = ""; hideGate(); window.NDR_UI && window.NDR_UI.toast && window.NDR_UI.toast("PIN changed ✓"); }
+        else $("gateMsg").textContent = a.reason === "wrong" ? "Current PIN is wrong." : why(a);
+      } else {
+        const a = await get({ act: "login", id: held.id, pin: held.pin, newpin: n1 });
+        if (a.ok) { held = null; $("gateMsg").textContent = ""; accept(a, a.sid); hideGate(); }
+        else { $("gateMsg").textContent = why(a); if (a.reason !== "pinform" && a.reason !== "samepin") step(1); }
+      }
+    } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
+    busy = false;
+  }
+  function changePin() { mode = "change"; $("gate").classList.remove("hidden"); $("gateMsg").textContent = ""; step(2); }
   async function recheck() { // background re-check on every open while online
     const u = me(); if (!URL_ || !u || !navigator.onLine) return;
     try {
@@ -137,8 +150,13 @@
   }
   async function signOut() {
     const u = me(); if (!u) return;
-    const ok = await window.NDR_UI.ask({ title: "Sign out?", ok: "Sign out",
-      message: `Signed in as <b>${esc(u.name)}</b><br>${esc(u.email)}${u.bu ? "<br>Business Unit: " + esc(u.bu) : ""}<br>Role: ${esc((u.roles || [u.role]).join(", "))}` });
+    let wantPin = false;
+    const p = window.NDR_UI.ask({ title: "Signed in", ok: "Sign out",
+      message: `<b>${esc(u.name)}</b> · ID ${esc(u.id)}${u.bu ? "<br>Business Unit: " + esc(u.bu) : ""}<br>Role: ${esc((u.roles || [u.role]).join(", "))}` +
+        `<br><button type="button" id="chgPin" class="pp-btn" style="margin-top:10px">Change my PIN</button>` });
+    const b = $("chgPin"); if (b) b.onclick = () => { wantPin = true; $("askCancel").click(); };
+    const ok = await p;
+    if (wantPin) return changePin();
     if (!ok) return;
     withSid({ act: "logout" }).catch(() => {});
     signedOut("");
@@ -208,10 +226,9 @@
   function initGate() {
     if (!URL_ || !$("gate")) return;
     $("meChip") && $("meChip").addEventListener("click", signOut);
-    $("gStep1").addEventListener("submit", sendCode);
-    $("gStep2").addEventListener("submit", checkCode);
-    $("gBack").addEventListener("click", () => { $("gateMsg").textContent = ""; step(1); });
-    $("gCode").addEventListener("input", () => { if ($("gCode").value.replace(/\D/g, "").length === 6) checkCode(); });
+    $("gStep1").addEventListener("submit", signIn);
+    $("gStep2").addEventListener("submit", newPin);
+    $("gBack").addEventListener("click", () => { $("gateMsg").textContent = ""; if (mode === "change" && me()) hideGate(); else step(1); });
     const u = me();
     if (!u) showGate(""); else { fillOwners(u); paintMe(); }
     recheck();

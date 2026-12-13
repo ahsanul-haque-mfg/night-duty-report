@@ -1,5 +1,5 @@
 /* Receives rows from the report page (and any other tool) and writes them into
-   the Project Tracker sheet. It also signs people in with a code sent to their Gmail and lets the
+   the Project Tracker sheet. It also signs people in with their User ID and PIN and lets the
    Admin manage users. Paste this into the sheet's Apps Script and deploy it as a web app
    (see README, "Sign-in, units and Admin screen"). Nothing to fill in.
 */
@@ -13,10 +13,12 @@
    Roles: one person can have several (Roles column, e.g. "Walker, Owner, Admin").
      Walker = sends findings; Owner = gets findings to close; Admin = manages people and settings, sees all.
 
-   How sign-in works: the person types their Gmail. If it is in the Users tab with Active = Yes, this script
-   mails a 6-digit code to that Gmail (good for 10 minutes, 5 tries). The right code gives the phone a
-   session key (valid 30 days). Codes and keys are kept here only as scrambled copies (key: hidden column N).
-   No passwords anywhere. Mail goes out from the sheet owner's Gmail.
+   How sign-in works: the person types their User ID (e.g. SH-7316) and PIN (4 to 8 digits). The Admin sets a
+   starting PIN in the Admin screen; the person must choose their own PIN at first sign-in. 5 wrong PINs lock
+   that ID for 15 minutes. The right PIN gives the phone a session key (valid 30 days). PINs and keys are kept
+   only as scrambled (salted) copies in hidden columns N and O, never as plain text.
+   Very first start: while no Admin has a PIN yet, an Admin row with an empty PIN may choose its PIN at its
+   first sign-in. After that, only an Admin can set or reset PINs.
    First sign-in of the sheet's owner: if no row has their Gmail yet, it is filled into the first Admin row
    that has no Gmail, so the owner can never lock themselves out.
 
@@ -33,20 +35,20 @@
    It cannot delete rows, and it never touches the Projects / Follow-ups / other tabs.
 */
 var USERS_TAB = 'Users', USAGE_TAB = 'Usage Log', FINDINGS_TAB = 'Gemba Findings', SETTINGS_TAB = 'Gemba Settings';
-var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 30, CODE_MIN = 10, CODE_TRIES = 5;
+var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 30, PIN_TRIES = 5, LOCK_MIN = 15;
 var DONE = { 'Closed': 1, 'No action': 1 };
 var ROLE_LIST = ['Walker', 'Owner', 'Admin'];
 var SET_TYPES = { 'Unit': 1, 'Area': 1, 'Category': 1 };
 // Users columns (1 = A)
 var U = { id: 1, email: 2, name: 3, company: 4, bu: 5, area: 6, role: 7, cats: 8, active: 9, send: 10,
-  photo: 11, added: 12, used: 13, sess: 14 };
+  photo: 11, added: 12, used: 13, sess: 14, pin: 15 };
 // Gemba Findings: column T (20) keeps the walker's Business Unit
 var F_BU = 20;
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// Page asks (GET):  ?act=code&email=...          -> mail a sign-in code
-//                   ?act=verify&email=...&code=.. -> check the code, start a session
+// Page asks (GET):  ?act=login&id=..&pin=..[&newpin=..] -> sign in (newpin: choose own PIN)
+//                   ?sid=...&act=pin&pin=..&newpin=..      -> change own PIN
 //                   ?sid=...                      -> who am I + people I can assign to
 //                   ?sid=...&view=mine|all|photo  -> findings
 //                   ?sid=...&view=users           -> user list (Admin)
@@ -57,13 +59,11 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 function doGet(e) {
   var p = (e && e.parameter) || {}, lock = null;
   try {
-    if (p.act === 'code' || p.act === 'verify') {
-      lock = LockService.getScriptLock(); lock.waitLock(20000);
-      return json_(p.act === 'code' ? sendCode_(p.email) : verify_(p.email, p.code));
-    }
+    if (p.act === 'login') { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(login_(p.id, p.pin, p.newpin)); }
     var u = sessionUser_(p.sid);
     if (!u) return json_({ ok: false, reason: 'signin' });
     if (!u.active) return json_({ ok: false, reason: 'inactive' });
+    if (p.act === 'pin') { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(changePin_(u, p.pin, p.newpin)); }
     if (p.act === 'logout') { lock = LockService.getScriptLock(); lock.waitLock(20000); dropSession_(u, p.sid); return json_({ ok: true }); }
     if (p.act === 'saveUser' || p.act === 'saveSetting') {
       if (!u.admin) return json_({ ok: false, reason: 'not admin' });
@@ -120,7 +120,7 @@ function usersSheet_() { return SpreadsheetApp.getActive().getSheetByName(USERS_
 function users_() {
   var sh = usersSheet_();
   if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
-  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.sess).getValues()
+  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.pin).getValues()
     .map(function (r, i) {
       var rs = roles_(r[U.role - 1]);
       return { row: USERS_FIRST_ROW + i, id: key_(r[U.id - 1]), email: mail_(r[U.email - 1]), name: txt_(r[U.name - 1]),
@@ -129,7 +129,7 @@ function users_() {
         catsText: txt_(r[U.cats - 1]),
         cats: txt_(r[U.cats - 1]).split(',').map(function (c) { return c.trim().toLowerCase(); }).filter(String),
         active: yes_(r[U.active - 1]), findings: rs.indexOf('Walker') >= 0 && String(r[U.send - 1]).trim().toLowerCase() !== 'no', photo: url_(r[U.photo - 1]),
-        used: r[U.used - 1], sess: String(r[U.sess - 1] || '') };
+        used: r[U.used - 1], sess: String(r[U.sess - 1] || ''), pin: String(r[U.pin - 1] || '') };
     })
     .filter(function (u) { return u.id; });
 }
@@ -175,51 +175,52 @@ function me_(u) {
 }
 function touch_(u) { var sh = usersSheet_(); if (sh && u) sh.getRange(u.row, U.used).setValue(new Date()); }
 
-// ---------------- Sign-in by mailed code, and sessions ----------------
-function findLogin_(raw) {   // the Users row for this Gmail; sheet owner's first time fills the first empty Admin row
-  var email = mail_(raw);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { reason: 'email' };
-  var list = users_(), u = list.filter(function (x) { return x.email === email; })[0];
-  if (!u && email === mail_(Session.getEffectiveUser().getEmail())) {
-    u = list.filter(function (x) { return x.admin && !x.email; })[0];
-    if (u) { usersSheet_().getRange(u.row, U.email).setValue(email); u.email = email; }
+// ---------------- Sign-in with User ID + PIN, and sessions ----------------
+// Column O holds "salt:scrambled:1" (1 = must choose own PIN at next sign-in). Empty = no PIN yet.
+function okPin_(v) { return /^\d{4,8}$/.test(String(v || '')); }
+function pinHash_(salt, id, pin) { var h = salt + '|' + id + '|' + pin; for (var i = 0; i < 300; i++) h = hash_(salt + h); return h; }
+function setPin_(u, pin, mustChange) {
+  var salt = Utilities.getUuid().replace(/-/g, '');
+  var sh = usersSheet_();
+  if (!String(sh.getRange(USERS_FIRST_ROW - 1, U.pin).getValue())) sh.getRange(USERS_FIRST_ROW - 1, U.pin).setValue('PIN (scrambled, do not edit)');
+  sh.getRange(u.row, U.pin).setValue(salt + ':' + pinHash_(salt, u.id, pin) + ':' + (mustChange ? 1 : 0));
+}
+function pinOk_(u, pin) { var p = u.pin.split(':'); return p.length >= 2 && pinHash_(p[0], u.id, String(pin || '')) === p[1]; }
+function login_(id, pin, newpin) {
+  var u = findUser_(id);
+  if (!u) return { ok: false, reason: 'wrong' };
+  var cache = CacheService.getScriptCache(), key = 'pin' + u.id, n = Number(cache.get(key) || 0);
+  if (n >= PIN_TRIES) return { ok: false, reason: 'locked' };
+  var first = !u.pin && u.admin && !users_().some(function (x) { return x.admin && x.pin; });   // very first start
+  if (!u.pin && !first) return { ok: false, reason: 'nopin' };
+  if (!first && !pinOk_(u, pin)) {
+    cache.put(key, String(n + 1), LOCK_MIN * 60);
+    return n + 1 >= PIN_TRIES ? { ok: false, reason: 'locked' } : { ok: false, reason: 'wrong', left: PIN_TRIES - n - 1 };
   }
-  if (!u) return { reason: 'not registered' };
-  if (!u.active) return { reason: 'inactive' };
-  return { u: u, email: email };
-}
-function sendCode_(raw) {
-  var f = findLogin_(raw);
-  if (!f.u) return { ok: false, reason: f.reason };
-  var cache = CacheService.getScriptCache(), key = 'otp' + hash_(f.email).slice(0, 40);
-  var old = JSON.parse(cache.get(key) || 'null');
-  if (old && Date.now() - old.at < 60000) return { ok: false, reason: 'wait' };   // one code a minute
-  var code = String(Math.floor(100000 + Math.random() * 900000));
-  cache.put(key, JSON.stringify({ h: hash_(f.email + '|' + code), n: 0, at: Date.now(), exp: Date.now() + CODE_MIN * 60000 }), CODE_MIN * 60);
-  MailApp.sendEmail({ to: f.email, subject: 'Sign-in code: ' + code,
-    body: 'Your sign-in code for the Control Duty / Gemba Walk page is ' + code + '.\n\nIt works for ' + CODE_MIN +
-      ' minutes. If you did not ask for it, ignore this mail.' });
-  return { ok: true };
-}
-function verify_(raw, code) {
-  var f = findLogin_(raw);
-  if (!f.u) return { ok: false, reason: f.reason };
-  var cache = CacheService.getScriptCache(), key = 'otp' + hash_(f.email).slice(0, 40);
-  var c = JSON.parse(cache.get(key) || 'null');
-  if (!c || c.exp < Date.now()) return { ok: false, reason: 'expired' };
-  if (hash_(f.email + '|' + String(code || '').replace(/\D/g, '')) !== c.h) {
-    c.n++;
-    if (c.n >= CODE_TRIES) { cache.remove(key); return { ok: false, reason: 'expired' }; }
-    cache.put(key, JSON.stringify(c), Math.max(1, Math.round((c.exp - Date.now()) / 1000)));
-    return { ok: false, reason: 'wrong', left: CODE_TRIES - c.n };
+  if (!u.active) return { ok: false, reason: 'inactive' };
+  if (first || u.pin.split(':')[2] === '1') {   // must choose own PIN now
+    if (!newpin) return { ok: false, reason: 'newpin' };
+    if (!okPin_(newpin)) return { ok: false, reason: 'pinform' };
+    if (!first && String(newpin) === String(pin)) return { ok: false, reason: 'samepin' };
+    setPin_(u, newpin, false);
   }
   cache.remove(key);
-  var u = f.u, sid = Utilities.getUuid() + Utilities.getUuid();
+  var sid = Utilities.getUuid() + Utilities.getUuid();
   var keep = sessions_(u).slice(-2);
   keep.push(hash_(sid) + '|' + (Date.now() + SESSION_DAYS * 864e5));
   usersSheet_().getRange(u.row, U.sess).setValue(keep.join(' '));
   touch_(u);
   var out = me_(u); out.sid = sid; return out;
+}
+function changePin_(u, pin, newpin) {
+  var cache = CacheService.getScriptCache(), key = 'pin' + u.id, n = Number(cache.get(key) || 0);
+  if (n >= PIN_TRIES) return { ok: false, reason: 'locked' };
+  if (!pinOk_(u, pin)) { cache.put(key, String(n + 1), LOCK_MIN * 60); return { ok: false, reason: 'wrong', left: PIN_TRIES - n - 1 }; }
+  if (!okPin_(newpin)) return { ok: false, reason: 'pinform' };
+  if (String(newpin) === String(pin)) return { ok: false, reason: 'samepin' };
+  setPin_(u, newpin, false);
+  cache.remove(key);
+  return { ok: true };
 }
 function hash_(s) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s))
@@ -245,20 +246,24 @@ function userList_(admin) {
   return users_().filter(function (u) { return u.company === admin.company || !u.company; }).map(function (u) {
     return { id: u.id, email: u.email, name: u.name, company: u.company, bu: u.bu, area: u.area, role: u.role,
       roles: u.roles, cats: u.catsText, active: u.active, findings: u.findings, photo: u.photo,
-      used: u.used instanceof Date ? u.used.toISOString() : '' };
+      used: u.used instanceof Date ? u.used.toISOString() : '', hasPin: !!u.pin };
   });
 }
-// d: {id (empty = new), email, name, bu, area, roles: ['Walker','Owner','Admin'], cats, active, photo}
+// d: {id (empty = new), email (optional), name, bu, area, roles: ['Walker','Owner','Admin'], cats, active, photo,
+//     pin (starting PIN: needed for a new user; for an existing user it resets the PIN and signs out their phones)}
 function saveUser_(admin, d) {
   var sh = usersSheet_(), list = users_();
   var email = mail_(d.email), name = txt_(d.name).trim().slice(0, 80);
   var rs = ROLE_LIST.filter(function (r) { return (d.roles || []).indexOf(r) >= 0; });
   if (!rs.length) return { ok: false, reason: 'Pick at least one role.' };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, reason: 'Gmail address looks wrong.' };
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, reason: 'Email looks wrong.' };
   if (!name) return { ok: false, reason: 'Name is needed.' };
   var u = d.id ? list.filter(function (x) { return x.id === key_(d.id); })[0] : null;
   if (d.id && !u) return { ok: false, reason: 'User not found.' };
-  if (list.some(function (x) { return x.email === email && (!u || x.id !== u.id); })) return { ok: false, reason: 'This Gmail is already on the list.' };
+  if (email && list.some(function (x) { return x.email === email && (!u || x.id !== u.id); })) return { ok: false, reason: 'This email is already on the list.' };
+  var pin = String(d.pin || '').trim();
+  if (pin && !okPin_(pin)) return { ok: false, reason: 'PIN must be 4 to 8 digits.' };
+  if (!u && !pin) return { ok: false, reason: 'Give a starting PIN.' };
   var active = d.active !== false, send = rs.indexOf('Walker') >= 0;
   if (u && u.id === admin.id && (rs.indexOf('Admin') < 0 || !active)) return { ok: false, reason: 'You cannot remove your own Admin access.' };
   var vals = [email, name, admin.company, txt_(d.bu).trim().slice(0, 60), txt_(d.area).slice(0, 80), rs.join(', '),
@@ -266,7 +271,8 @@ function saveUser_(admin, d) {
   if (u) {
     sh.getRange(u.row, U.email, 1, vals.length).setValues([vals]);
     if (d.photo !== undefined) sh.getRange(u.row, U.photo).setValue(url_(d.photo));
-    if (!active) sh.getRange(u.row, U.sess).setValue('');   // switched off: sign out every phone
+    if (!active || pin) sh.getRange(u.row, U.sess).setValue('');   // switched off or PIN reset: sign out every phone
+    if (pin) setPin_(u, pin, u.id !== admin.id);
   } else {
     var taken = {}; list.forEach(function (x) { taken[x.id] = 1; });
     var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-', id;
@@ -275,8 +281,9 @@ function saveUser_(admin, d) {
     room_(sh, row);
     sh.getRange(row, U.id, 1, vals.length + 1).setValues([[id].concat(vals)]);
     sh.getRange(row, U.photo, 1, 2).setValues([[url_(d.photo), new Date()]]);
+    setPin_({ row: row, id: id }, pin, true);
   }
-  return { ok: true, users: userList_(admin) };
+  return { ok: true, id: u ? u.id : id, users: userList_(admin) };
 }
 // ---------------- Admin: Gemba Settings (Units, Areas, Categories) ----------------
 // Gemba Settings: Type | Business Unit | Name | Default Owner ID | Active | Changed

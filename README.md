@@ -35,24 +35,27 @@ then put the web-app address in `logUrl`. Other tools (e.g. Prism on Telegram/We
 rows to the same address with the format at the top of `Code.gs`.
 
 ### Sign-in, units and Admin screen
-With `logUrl` set, each person signs in on the page: type their Gmail, get a 6-digit code by mail
-(sent from the sheet owner's Gmail, good for 10 minutes, 5 tries), type the code. The phone stays signed
-in for 30 days. No passwords and no Google Cloud setup. Switching a person off signs out all their phones.
+With `logUrl` set, each person signs in on the page with their **User ID and PIN** (4 to 8 digits).
+The Admin adds people in the Admin screen and gives a starting PIN; the person chooses their own PIN at
+first sign-in and can change it any time (tap their name chip). 5 wrong PINs lock the ID for 15 minutes;
+the Admin can reset a PIN. PINs are kept only scrambled (salted) in hidden column O. The phone stays
+signed in for 30 days. Switching a person off, or resetting their PIN, signs out all their phones.
+Email is optional.
 
 - **Roles** can be more than one (e.g. Walker, Owner, Admin). Walker sends findings, Owner gets findings
   to close, Admin manages people and settings and sees all units.
 - **Business Unit**: people see and assign only to people of their own unit. The script checks this, not only
   the page. Admin sees and assigns across all units.
 - **Photo**: a coloured circle with initials; the Admin can paste a photo link for a person (More, in People).
-- **Admin screen** (Admin tab on the page): People (add by Gmail, unit, roles, on/off), Units, Areas
+- **Admin screen** (Admin tab on the page): People (add with name, unit, roles, starting PIN, on/off), Units, Areas
   (shared for a unit or all units), Categories (shared, and the default owner of each category in each unit).
   It writes the **Users** and **Gemba Settings** tabs; nothing is deleted, "off" only hides.
-- The sheet owner's first sign-in fills their Gmail into the first Admin row that has none, so the owner
-  cannot be locked out.
+- Very first start: while no Admin has a PIN yet, an Admin row signs in with its User ID and chooses its PIN
+  then. After that only an Admin sets or resets PINs.
 
 Update the script: Extensions > Apps Script, replace the code with `apps-script/Code.gs`, then
 Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy (the web address stays the
-same) and allow the new permission (the script now sends mail).
+same) (no new permission is needed).
 
 ## Gemba finding IDs and categories
 Each finding gets a fixed ID such as `GW-261213-0931-01` (walk date, start time, number), shown in
@@ -76,4 +79,4 @@ Copying, modifying, rebranding or selling the code is not permitted without writ
 - The sheet keeps text plus one small copy (about 20 KB) of each finding's first photo, so the owner sees
   the problem. Full photos, videos and after photos stay on the phone and go into WhatsApp.
 
-সহজ কথায়: সবাই নিজের Gmail দিয়ে একবার ঢোকে। Admin পেজ থেকেই লোক যোগ করে, কে কোন ইউনিটে আর কী কাজ (Walker/Owner/Admin, একসাথে একাধিকও) ঠিক করে দেয়। যে ঘুরে দেখে সে সমস্যা লেখে আর নিজের ইউনিটের কাকে কাজটা দেবে ছবি দেখে বেছে দেয়। যার কাজ সে শুধু নিজেরগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। অন্য ইউনিটের কাউকে কাজ দেওয়া যায় না, শুধু Admin পারে। শিটে সব হিসাব জমা থাকে।
+সহজ কথায়: সবাই নিজের User ID আর PIN দিয়ে মাসে একবার ঢোকে। Admin পেজ থেকেই লোক যোগ করে, শুরুর PIN দেয়, কে কোন ইউনিটে আর কী কাজ (Walker/Owner/Admin, একসাথে একাধিকও) ঠিক করে দেয়। যে ঘুরে দেখে সে সমস্যা লেখে আর নিজের ইউনিটের কাকে কাজটা দেবে ছবি দেখে বেছে দেয়। যার কাজ সে শুধু নিজেরগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। অন্য ইউনিটের কাউকে কাজ দেওয়া যায় না, শুধু Admin পারে। শিটে সব হিসাব জমা থাকে।

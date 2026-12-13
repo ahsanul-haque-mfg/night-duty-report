@@ -168,7 +168,7 @@
   #gate h2 { margin: 0 0 4px; font-size: 18px; color: var(--brand); }
   #gate p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
   #gate input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 12px; border: 1px solid #ccd; border-radius: 10px; margin-bottom: 10px; }
-  #gCode { letter-spacing: 6px; text-align: center; font-size: 22px; }
+  
   #gate .gbtn { width: 100%; min-height: 46px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 600; }
   #gate .glink { width: 100%; margin-top: 8px; background: none; border: 0; color: var(--brand); font-size: 13px; text-decoration: underline; }
   #hdr { position: relative; }
@@ -222,15 +222,18 @@
   <div class="box">
     <h2 id="gateT">Sign in</h2>
     <form id="gStep1" autocomplete="on">
-      <p id="gateSub">Type your Gmail. We mail you a 6-digit code. Once a month on this phone.</p>
-      <input id="gEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@gmail.com" required>
-      <button class="gbtn" type="submit">Send code</button>
+      <p id="gateSub">Type your User ID and PIN. Ask the admin if you have none. Once a month on this phone.</p>
+      <input id="gId" type="text" autocomplete="username" autocapitalize="characters" placeholder="User ID, e.g. SH-7316" required>
+      <input id="gPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" placeholder="PIN">
+      <button class="gbtn" type="submit">Sign in</button>
     </form>
     <form id="gStep2" class="hidden" autocomplete="off">
-      <p>Code sent to <b id="gSent"></b>. Check the inbox (and Spam).</p>
-      <input id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
-      <button class="gbtn" type="submit">Sign in</button>
-      <button id="gBack" class="glink" type="button">Use another Gmail / send again</button>
+      <p id="gNewSub">Choose your own PIN (4 to 8 digits). Keep it to yourself.</p>
+      <input id="gNew1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="New PIN">
+      <input id="gNew2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="New PIN again">
+      <input id="gOld" class="hidden" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" placeholder="Current PIN">
+      <button class="gbtn" type="submit" id="gNewBtn">Save PIN</button>
+      <button id="gBack" class="glink" type="button">Back</button>
     </form>
     <div id="gateMsg" aria-live="polite"></div>
   </div>
@@ -397,8 +400,7 @@
 <dialog id="uDialog">
   <div class="d-head" id="uTitle">Add user</div>
   <div class="d-body">
-    <label for="u_email">Gmail <span class="hint">(they sign in with this)</span></label>
-    <input id="u_email" type="email" autocomplete="off" autocapitalize="off" placeholder="name@gmail.com">
+    <p class="muted sm" id="u_idLine"></p>
     <label for="u_name">Name</label>
     <input id="u_name" type="text" autocomplete="off" placeholder="e.g. Md. Karim">
     <label for="u_bu">Business Unit <span class="hint">(people see and assign only inside their unit)</span></label>
@@ -410,11 +412,15 @@
       <button type="button" data-role="Admin" aria-pressed="false">Admin</button>
     </div>
     <p class="muted sm">Walker: sends findings. Owner: gets findings to close. Admin: manages people and settings, sees all units.</p>
+    <label for="u_pin" id="u_pinLbl">Starting PIN <span class="hint">(4 to 8 digits; they change it at first sign-in)</span></label>
+    <input id="u_pin" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="e.g. 4821">
     <details class="more">
       <summary>More (optional)</summary>
       <label for="u_area">Area</label>
       <input id="u_area" type="text" autocomplete="off" placeholder="e.g. IMM floor">
-      <label for="u_photo">Photo link <span class="hint">(empty = Google photo on first sign-in)</span></label>
+      <label for="u_email">Email <span class="hint">(optional)</span></label>
+      <input id="u_email" type="email" autocomplete="off" autocapitalize="off" placeholder="name@gmail.com">
+      <label for="u_photo">Photo link <span class="hint">(optional; empty = initials)</span></label>
       <input id="u_photo" type="url" autocomplete="off" placeholder="https://...">
     </details>
     <label class="ck"><input type="checkbox" id="u_active" checked> Active (can use the page)</label>
@@ -637,13 +643,13 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=28"></script>
+<script src="config.js?v=29"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=28"></script>
-<script src="log.js?v=28"></script>
-<script src="app.js?v=28"></script>
-<script src="gemba.js?v=28"></script>
-<script src="owner.js?v=28"></script>
-<script src="users.js?v=28"></script>
+<script src="media.js?v=29"></script>
+<script src="log.js?v=29"></script>
+<script src="app.js?v=29"></script>
+<script src="gemba.js?v=29"></script>
+<script src="owner.js?v=29"></script>
+<script src="users.js?v=29"></script>
 </body>
 </html>

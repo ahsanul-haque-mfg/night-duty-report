@@ -72,7 +72,7 @@
           .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map((u) =>
           `<div class="us-row${u.active ? "" : " off"}">${L.avatar(u)}
             <div class="who" data-uedit="${esc(u.id)}"><b>${esc(u.name || "(no name)")}</b>
-              <small>${esc(u.roles.join(", "))} · ${esc(u.email || "no Gmail yet")}</small></div>
+              <small>${esc(u.roles.join(", "))} · ID ${esc(u.id)}${u.hasPin === false ? " · no PIN yet" : ""}</small></div>
             ${sw(u.active, `data-uon="${esc(u.id)}"`)}</div>`).join("")).join("") || '<p class="muted sm">No one yet. Tap “+ Add person”.</p>';
     } else if (seg === "units") {
       h = units().map((s) => {
@@ -155,7 +155,9 @@
   function openUser(u) {
     editing = u;
     $("uTitle").textContent = u ? "Edit person" : "Add person";
-    $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : "";
+    $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : ""; $("u_pin").value = "";
+    $("u_idLine").textContent = u ? `User ID: ${u.id}` : "User ID is made when you save.";
+    $("u_pinLbl").firstChild.textContent = u ? "Reset PIN " : "Starting PIN ";
     const list = activeUnits(); if (u && u.bu && !list.includes(u.bu)) list.push(u.bu);
     $("u_bu").innerHTML = '<option value="">Pick a unit</option>' + list.map((x) => `<option>${esc(x)}</option>`).join("");
     $("u_bu").value = u ? u.bu : (list.length === 1 ? list[0] : "");
@@ -174,14 +176,23 @@
     const roles = [...document.querySelectorAll('#u_role [aria-pressed="true"]')].map((b) => b.dataset.role);
     const d = userData(editing || { cats: "" }, { id: editing ? editing.id : "", email: $("u_email").value.trim(), name: $("u_name").value.trim(),
       bu: $("u_bu").value, area: $("u_area").value.trim(), roles, active: $("u_active").checked, photo: $("u_photo").value.trim() });
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ($("uErr").textContent = "Type the person's Gmail.");
+    if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ($("uErr").textContent = "Email looks wrong (or leave it empty).");
+    const pin = $("u_pin").value.trim();
+    if (!editing && !pin) return ($("uErr").textContent = "Give a starting PIN (4 to 8 digits).");
+    if (pin && !/^\d{4,8}$/.test(pin)) return ($("uErr").textContent = "PIN must be 4 to 8 digits.");
+    if (pin) d.pin = pin;
     if (!d.name) return ($("uErr").textContent = "Type the name.");
     if (!roles.length) return ($("uErr").textContent = "Tick at least one role.");
     if (!d.bu && !roles.includes("Admin")) return ($("uErr").textContent = "Pick the Business Unit.");
     $("uSave").disabled = true;
-    const a = await save(L.saveUser, d, editing ? "Saved ✓" : `${d.name} added ✓ They can sign in now.`);
+    const a = await save(L.saveUser, d, editing ? (pin ? "Saved ✓ New PIN set" : "Saved ✓") : `${d.name} added ✓`);
     $("uSave").disabled = false;
-    if (a) $("uDialog").close();
+    if (!a) return;
+    $("uDialog").close();
+    if (pin && (!editing || editing.id !== (L.user() || {}).id)) {
+      window.NDR_UI.ask({ title: "Give this to " + esc(d.name), ok: "Done",
+        message: `User ID: <b>${esc(a.id)}</b><br>Starting PIN: <b>${esc(pin)}</b><br>They choose their own PIN at first sign-in.` });
+    }
   });
 
   // ---------------- Unit / Area / Category dialog ----------------
