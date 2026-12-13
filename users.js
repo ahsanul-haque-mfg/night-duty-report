@@ -225,10 +225,11 @@
     const d = userData(editing || { cats: "" }, { id: editing ? editing.id : "", email: $("u_email").value.trim(), name: $("u_name").value.trim(),
       bu: $("u_bu").value, area: $("u_area").value.trim(), roles, active: $("u_active").checked, photo: $("u_photo").value.trim() === OWN && editing ? editing.photo : $("u_photo").value.trim() });
     if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ($("uErr").textContent = "Email looks wrong (or leave it empty).");
-    const newId = editing ? "" : $("u_newId").value.trim().toUpperCase(), reset = !!editing && $("u_reset").checked;
-    if (!editing && !newId) return ($("uErr").textContent = "Type their User ID (staff ID).");
-    if (!editing && !/^[A-Z0-9_-]{2,20}$/.test(newId)) return ($("uErr").textContent = "User ID: letters, numbers and - only.");
-    if (!editing && users.some((x) => x.id === newId)) return ($("uErr").textContent = "This User ID is already on the list.");
+    const newId = editing ? "" : $("u_newId").value.replace(/\s+/g, ""), reset = !!editing && $("u_reset").checked;
+    const idKey = (v) => { const k = String(v).trim().toUpperCase(); return /^\d+$/.test(k) ? k.replace(/^0+(?=\d)/, "") : k; };
+    if (!editing && !newId) return ($("uErr").textContent = "Type their User ID (staff ID, Gmail or phone).");
+    if (!editing && !/^[A-Za-z0-9@._+-]{2,60}$/.test(newId)) return ($("uErr").textContent = "User ID: letters, numbers, @ . _ + - only.");
+    if (!editing && users.some((x) => idKey(x.id) === idKey(newId))) return ($("uErr").textContent = "This User ID is already on the list.");
     if (newId) d.newId = newId;
     if (reset) d.reset = true;
     if (!d.name) return ($("uErr").textContent = "Type the name.");

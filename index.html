@@ -226,7 +226,7 @@
     <h2 id="gateT">Sign in</h2>
     <form id="gStep1" autocomplete="on">
       <p id="gateSub">Type your User ID and PIN. Ask the admin if you have none. Once a month on this phone.</p>
-      <input id="gId" type="text" autocomplete="username" autocapitalize="characters" placeholder="User ID, e.g. SH-7316" required>
+      <input id="gId" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="User ID (staff ID, Gmail or phone)" required>
       <input id="gPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" placeholder="PIN">
       <button class="gbtn" type="submit">Sign in</button>
     </form>
@@ -405,8 +405,8 @@
   <div class="d-body">
     <p class="muted sm" id="u_idLine"></p>
     <div id="u_newIdRow">
-      <label for="u_newId">User ID <span class="hint">(their staff ID, e.g. SH-1487)</span></label>
-      <input id="u_newId" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="e.g. SH-1487">
+      <label for="u_newId">User ID <span class="hint">(staff ID, Gmail or phone number)</span></label>
+      <input id="u_newId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" placeholder="e.g. SH-1487 or name@gmail.com or 01711000000">
     </div>
     <label for="u_name">Name</label>
     <input id="u_name" type="text" autocomplete="off" placeholder="e.g. Md. Karim">
@@ -655,14 +655,14 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=36"></script>
+<script src="config.js?v=37"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=36"></script>
-<script src="log.js?v=36"></script>
-<script src="app.js?v=36"></script>
-<script src="markup.js?v=36"></script>
-<script src="gemba.js?v=36"></script>
-<script src="owner.js?v=36"></script>
-<script src="users.js?v=36"></script>
+<script src="media.js?v=37"></script>
+<script src="log.js?v=37"></script>
+<script src="app.js?v=37"></script>
+<script src="markup.js?v=37"></script>
+<script src="gemba.js?v=37"></script>
+<script src="owner.js?v=37"></script>
+<script src="users.js?v=37"></script>
 </body>
 </html>

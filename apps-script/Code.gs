@@ -48,7 +48,7 @@ var U = { id: 1, name: 2, bu: 3, walker: 4, owner: 5, admin: 6, active: 7, area:
   send: 12, photo: 13, added: 14, used: 15, sess: 16, pin: 17 };
 var U_HEAD = ['User ID', 'Name', 'Business Unit', 'Walker', 'Owner', 'Admin', 'Active', 'Area', 'Company', 'Email (optional)',
   'Default for Categories', 'Send Findings', 'Photo', 'Added', 'Last Used', 'Session (do not edit)', 'PIN (scrambled, do not edit)'];
-var U_NOTE = 'Add people here: User ID (staff ID), Name, Business Unit, tick roles (Walker / Owner / Admin, any mix) and Active. ' +
+var U_NOTE = 'Add people here: User ID (staff ID, Gmail or phone number), Name, Business Unit, tick roles (Walker / Owner / Admin, any mix) and Active. ' +
   'New people sign in with the starting PIN in C1 and must choose their own PIN. Only Active rows can sign in. Do not edit the last two columns.';
 // Gemba Findings: column T (20) keeps the walker's Business Unit
 var F_BU = 20;
@@ -125,7 +125,8 @@ function room_(sh, lastRowNeeded) {
 function txt_(v) { return String(v == null ? '' : v).slice(0, 500); }
 function when_(v) { var d = new Date(v); return isNaN(d) ? new Date() : d; }
 function yes_(v) { v = String(v).trim().toLowerCase(); return v === 'yes' || v === 'true'; }   // Yes or a ticked box
-function key_(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+// User IDs match without case; an all-digit ID (a phone number) matches with or without its leading 0.
+function key_(v) { var k = String(v == null ? '' : v).trim().toUpperCase(); return /^\d+$/.test(k) ? k.replace(/^0+(?=\d)/, '') : k; }
 function mail_(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
 // Profile photo: a web link, or a small square picture made on the phone (about 5 KB of text). Anything else = none.
 function pic_(v) { v = String(v || '').trim(); return url_(v) || (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) && v.length < 15000 ? v : ''); }
@@ -188,6 +189,7 @@ function layout_(sh) {
 function tidyUsers_(sh) {
   sh = sh || usersSheet_();
   var n = Math.max(500, sh.getLastRow());
+  sh.getRange(USERS_FIRST_ROW, U.id, n, 1).setNumberFormat('@');   // IDs as text: phone numbers keep their 0
   sh.getRange(USERS_FIRST_ROW, U.walker, n, 4).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
   var units = settings_().filter(function (s) { return s.type === 'Unit' && s.active; }).map(function (s) { return s.name; });
   var bu = sh.getRange(USERS_FIRST_ROW, U.bu, n, 1);
@@ -333,19 +335,21 @@ function saveUser_(admin, d) {
     if (reset) sh.getRange(u.row, U.pin).setValue('');               // back to the starting PIN
   } else {
     var taken = {}; list.forEach(function (x) { taken[x.id] = 1; });
-    id = key_(d.newId).replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
-    if (id && taken[id]) return { ok: false, reason: 'This User ID is already on the list.' };
+    id = String(d.newId || '').trim().replace(/\s+/g, '').slice(0, 60);   // staff ID, Gmail or phone number
+    if (id && !/^[A-Za-z0-9@._+-]+$/.test(id)) return { ok: false, reason: 'User ID: letters, numbers, @ . _ + - only.' };
+    if (id && taken[key_(id)]) return { ok: false, reason: 'This User ID is already on the list.' };
     if (!id) {
       var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-';
       do { id = pre + (1000 + Math.floor(Math.random() * 9000)); } while (taken[id]);
     }
     var row = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW);
     room_(sh, row);
+    sh.getRange(row, U.id).setNumberFormat('@');   // keep a phone number's leading 0
     sh.getRange(row, U.id, 1, first.length + 1).setValues([[id].concat(first)]);
     sh.getRange(row, U.photo, 1, 2).setValues([[pic_(d.photo), new Date()]]);
   }
   MEMO = {};
-  return { ok: true, id: id, users: userList_(admin) };
+  return { ok: true, id: key_(id), users: userList_(admin) };
 }
 // ---------------- Admin: Gemba Settings (Units, Areas, Categories) ----------------
 // Gemba Settings: Type | Business Unit | Name | Default Owner ID | Active | Changed

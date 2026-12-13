@@ -37,7 +37,7 @@ rows to the same address with the format at the top of `Code.gs`.
 ### Sign-in, units and Admin screen
 With `logUrl` set, each person signs in on the page with their **User ID and PIN** (4 to 8 digits).
 People are added by typing rows in the **Users** tab (User ID = staff ID, Name, Business Unit, tick boxes
-Walker / Owner / Admin / Active) or in the Admin screen. Anyone with no PIN yet signs in with the common
+Walker / Owner / Admin / Active) or in the Admin screen. The User ID can be a staff ID, a Gmail address or a phone number (case does not matter; a phone number matches with or without its leading 0). Anyone with no PIN yet signs in with the common
 **starting PIN** written in cell C1 of the Users tab and must choose their own PIN right then (the starting
 PIN is refused as their own). They can change it any time (tap their name chip). 5 wrong PINs lock the ID
 for 15 minutes; Admin "Reset PIN" puts a person back on the starting PIN. Only rows with Active ticked can
