@@ -158,16 +158,35 @@
     $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : ""; $("u_pin").value = "";
     $("u_idLine").textContent = u ? `User ID: ${u.id}` : "User ID is made when you save.";
     $("u_pinLbl").firstChild.textContent = u ? "Reset PIN " : "Starting PIN ";
-    const list = activeUnits(); if (u && u.bu && !list.includes(u.bu)) list.push(u.bu);
-    $("u_bu").innerHTML = '<option value="">Pick a unit</option>' + list.map((x) => `<option>${esc(x)}</option>`).join("");
-    $("u_bu").value = u ? u.bu : (list.length === 1 ? list[0] : "");
+    const list = fillBu(u ? u.bu : "");
+    if (!u && list.length === 1) $("u_bu").value = list[0];
     const rs = u ? u.roles : ["Walker"];
     for (const b of document.querySelectorAll("#u_role [data-role]")) b.setAttribute("aria-pressed", rs.includes(b.dataset.role));
     $("u_area").value = u ? u.area : ""; $("u_photo").value = u ? u.photo : "";
     $("u_active").checked = u ? u.active : true;
-    $("uErr").textContent = list.length ? "" : "Tip: add your units first (Units), so people can be put in one.";
+    $("uErr").textContent = list.length ? "" : "No unit yet: pick “+ New unit” in Business Unit.";
     $("uDialog").showModal();
   }
+  function fillBu(sel) {   // unit list + "+ New unit" at the end
+    const list = activeUnits(); if (sel && !list.includes(sel)) list.push(sel);
+    $("u_bu").innerHTML = '<option value="">Pick a unit</option>' + list.map((x) => `<option>${esc(x)}</option>`).join("") +
+      '<option value="__new">+ New unit</option>';
+    $("u_bu").value = sel || "";
+    return list;
+  }
+  let buPrev = "";
+  $("u_bu").addEventListener("focus", () => { buPrev = $("u_bu").value; });
+  $("u_bu").addEventListener("change", async () => {
+    if ($("u_bu").value !== "__new") { buPrev = $("u_bu").value; return; }
+    const name = (window.prompt("New Business Unit name (e.g. Assembly, IMM)") || "").trim();
+    if (!name) { $("u_bu").value = buPrev; return; }
+    const have = activeUnits().find((x) => x.toLowerCase() === name.toLowerCase());
+    if (have) { fillBu(have); $("uErr").textContent = ""; return; }
+    $("u_bu").disabled = true;
+    const a = await save(L.saveSetting, { type: "Unit", name, active: true }, `Unit “${name}” added ✓`);
+    $("u_bu").disabled = false;
+    fillBu(a ? name : buPrev); if (a) $("uErr").textContent = "";
+  });
   $("u_role").addEventListener("click", (e) => {
     const b = e.target.closest("[data-role]"); if (b) b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true");
   });
