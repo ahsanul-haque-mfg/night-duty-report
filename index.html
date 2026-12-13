@@ -167,7 +167,37 @@
   #gate .box { background: #fff; border-radius: 14px; padding: 22px 18px; width: 100%; max-width: 360px; }
   #gate h2 { margin: 0 0 4px; font-size: 18px; color: var(--brand); }
   #gate p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
-  #gate input { width: 100%; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; }
+  #gateBtn { display: flex; justify-content: center; min-height: 44px; }
+  #hdr { position: relative; }
+  #meChip { position: absolute; top: 10px; right: 10px; background: none; border: 0; padding: 0; width: auto; }
+  .av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: 32px;
+    border-radius: 50%; object-fit: cover; color: #fff; font-size: 12px; font-weight: 700; background: #8a94a6; vertical-align: middle; }
+  .av.none { background: #d5dae2; color: #fff; }
+  #meChip .av { width: 34px; height: 34px; border: 2px solid rgba(255,255,255,.8); }
+  .pp-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: inherit; font-weight: 600; }
+  .pp-btn span:not(.av) { flex: 1; } .pp-btn small, .pp-row small { color: var(--muted); font-weight: 400; }
+  .pp-btn i { font-style: normal; color: var(--muted); }
+  .pp-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border: 0;
+    border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 4px; color: inherit; }
+  .pp-row small { display: block; font-size: 12px; } .pp-row.on { background: #eef6ee; }
+  .pp-row .av, .us-row .av { width: 40px; height: 40px; font-size: 14px; }
+  .us-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .us-row .who { flex: 1; min-width: 0; cursor: pointer; } .us-row .who small { display: block; color: var(--muted); font-size: 12px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .us-row.off { opacity: .5; }
+  .us-bu { font-size: 12px; font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 0; }
+  .sw { position: relative; width: 46px; height: 26px; border-radius: 13px; background: #c9ced6; border: 0; padding: 0; flex: 0 0 auto; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .sw[aria-pressed="true"] { background: var(--ok); } .sw[aria-pressed="true"]::after { left: 23px; }
+  .roles { display: flex; gap: 6px; } .roles button { flex: 1; padding: 9px 4px; background: #eef1f5; color: var(--brand); border-radius: 8px; }
+  .roles button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+  .ad-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .ad-row .nm { flex: 1; min-width: 0; cursor: pointer; } .ad-row .nm small { display: block; color: var(--muted); font-size: 12px; }
+  .ad-row.off { opacity: .5; } .ad-row .pp-btn { width: auto; max-width: 55%; padding: 5px 8px; font-size: 13px; }
+  .ad-row .pp-btn .av { width: 26px; height: 26px; font-size: 10px; }
+  #adSeg button { font-size: 13px; padding: 8px 2px; }
+  .ck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; } .ck input { width: auto; }
   .of-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
   .of-kpi div { background: #eef1f5; border-radius: 8px; padding: 8px 4px; text-align: center; font-size: 11px; color: var(--muted); }
   .of-kpi b { display: block; font-size: 20px; color: var(--brand); }
@@ -187,21 +217,22 @@
 <body>
 <div id="gate" class="hidden" role="dialog" aria-modal="true" aria-labelledby="gateT">
   <div class="box">
-    <h2 id="gateT">Enter your User ID</h2>
-    <p id="gateSub">Ask your admin for your ID. You enter it only once on this phone.</p>
-    <input id="gateId" type="text" autocomplete="off" autocapitalize="characters" placeholder="e.g. SH-4821">
-    <button type="button" id="gateGo" class="btn btn-primary btn-block">Start</button>
+    <h2 id="gateT">Sign in</h2>
+    <p id="gateSub">Use your Gmail. Only once on this phone. Your admin must add your Gmail first.</p>
+    <div id="gateBtn"></div>
     <div id="gateMsg" aria-live="polite"></div>
   </div>
 </div>
 <datalist id="ownerList"></datalist>
 <header id="hdr">
+  <button type="button" id="meChip" class="hidden" aria-label="Signed in: tap to sign out"></button>
   <h1 id="hTitle">Control Duty Report</h1>
   <div class="sub" id="hSub">Night surveillance · Safety · Security · Housekeeping</div>
 <nav class="tabs" id="tabs" role="tablist">
   <button type="button" role="tab" data-view="duty" aria-selected="true">Control Duty</button>
   <button type="button" role="tab" data-view="gemba" aria-selected="false">Gemba Walk</button>
   <button type="button" role="tab" data-view="mine" aria-selected="false" id="tabMine" class="hidden">My Findings</button>
+  <button type="button" role="tab" data-view="users" aria-selected="false" id="tabUsers" class="hidden">Admin</button>
 </nav>
 </header>
 
@@ -316,6 +347,81 @@
   </section>
   <div id="ofList"></div>
 </main>
+
+<main id="usMain" class="hidden">
+  <section class="card">
+    <div class="roles" id="adSeg">
+      <button type="button" data-seg="people" aria-pressed="true">People</button>
+      <button type="button" data-seg="units" aria-pressed="false">Units</button>
+      <button type="button" data-seg="areas" aria-pressed="false">Areas</button>
+      <button type="button" data-seg="cats" aria-pressed="false">Categories</button>
+    </div>
+    <div class="row" style="align-items:center;margin-top:10px">
+      <select id="adUnit" class="hidden" aria-label="Business Unit"></select>
+      <input id="usFind" type="search" placeholder="Search name, Gmail, unit" aria-label="Search">
+      <button type="button" class="btn-primary sm" id="usAdd" style="flex:0 0 auto">+ Add</button>
+    </div>
+    <p class="muted sm" id="usMsg"></p>
+  </section>
+  <section class="card" id="usList"></section>
+  <select id="adOwnSel" class="hidden" aria-hidden="true"></select>
+</main>
+
+<dialog id="sDialog">
+  <div class="d-head" id="sTitle">Add</div>
+  <div class="d-body">
+    <label for="s_name">Name</label>
+    <input id="s_name" type="text" autocomplete="off">
+    <div id="s_buRow"><label for="s_bu">For which unit</label><select id="s_bu"></select></div>
+    <label class="ck"><input type="checkbox" id="s_active" checked> Active (shown on the page)</label>
+    <div class="err" id="sErr"></div>
+  </div>
+  <div class="d-foot">
+    <button type="button" class="btn-secondary" id="sCancel">Cancel</button>
+    <button type="button" class="btn-primary" id="sSave">Save</button>
+  </div>
+</dialog>
+
+<dialog id="uDialog">
+  <div class="d-head" id="uTitle">Add user</div>
+  <div class="d-body">
+    <label for="u_email">Gmail <span class="hint">(they sign in with this)</span></label>
+    <input id="u_email" type="email" autocomplete="off" autocapitalize="off" placeholder="name@gmail.com">
+    <label for="u_name">Name</label>
+    <input id="u_name" type="text" autocomplete="off" placeholder="e.g. Md. Karim">
+    <label for="u_bu">Business Unit <span class="hint">(people see and assign only inside their unit)</span></label>
+    <select id="u_bu"></select>
+    <label>Roles <span class="hint">(tick one or more)</span></label>
+    <div class="roles" id="u_role">
+      <button type="button" data-role="Walker" aria-pressed="true">Walker</button>
+      <button type="button" data-role="Owner" aria-pressed="false">Owner</button>
+      <button type="button" data-role="Admin" aria-pressed="false">Admin</button>
+    </div>
+    <p class="muted sm">Walker: sends findings. Owner: gets findings to close. Admin: manages people and settings, sees all units.</p>
+    <details class="more">
+      <summary>More (optional)</summary>
+      <label for="u_area">Area</label>
+      <input id="u_area" type="text" autocomplete="off" placeholder="e.g. IMM floor">
+      <label for="u_photo">Photo link <span class="hint">(empty = Google photo on first sign-in)</span></label>
+      <input id="u_photo" type="url" autocomplete="off" placeholder="https://...">
+    </details>
+    <label class="ck"><input type="checkbox" id="u_active" checked> Active (can use the page)</label>
+    <div class="err" id="uErr"></div>
+  </div>
+  <div class="d-foot">
+    <button type="button" class="btn-secondary" id="uCancel">Cancel</button>
+    <button type="button" class="btn-primary" id="uSave">Save</button>
+  </div>
+</dialog>
+
+<dialog id="ppDialog">
+  <div class="d-head">Pick a person</div>
+  <div class="d-body">
+    <input id="ppFind" type="search" placeholder="Search name, area, unit" aria-label="Search">
+    <div id="ppList"></div>
+  </div>
+  <div class="d-foot"><button type="button" class="btn-secondary" id="ppClose">Close</button></div>
+</dialog>
 
 <dialog id="oDialog">
   <div class="d-head" id="oTitle">Finding</div>
@@ -519,12 +625,13 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=26"></script>
+<script src="config.js?v=27"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=26"></script>
-<script src="log.js?v=26"></script>
-<script src="app.js?v=26"></script>
-<script src="gemba.js?v=26"></script>
-<script src="owner.js?v=26"></script>
+<script src="media.js?v=27"></script>
+<script src="log.js?v=27"></script>
+<script src="app.js?v=27"></script>
+<script src="gemba.js?v=27"></script>
+<script src="owner.js?v=27"></script>
+<script src="users.js?v=27"></script>
 </body>
 </html>

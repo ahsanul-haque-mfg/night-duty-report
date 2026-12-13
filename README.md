@@ -34,15 +34,31 @@ One-time setup (sheet owner): open the sheet on a computer, Extensions > Apps Sc
 then put the web-app address in `logUrl`. Other tools (e.g. Prism on Telegram/Web) can post usage
 rows to the same address with the format at the top of `Code.gs`.
 
-### User IDs
-With `logUrl` set, each phone is asked once for a User ID. The admin keeps the list in the **Users**
-tab (User ID, Name, Company, Area / Role, Active, Send Findings). Active = No stops that phone the
-next time it opens with internet. Send Findings = No: that user's reports are counted in the Usage
-Log, but their findings do not go to Gemba Findings. The Owner box on a finding suggests active
-names from the same company (typing any name still works).
-Give IDs a few random digits (e.g. SH-4821, not SH-001) so they cannot be guessed.
-Limit: this is a public web page. The ID screen is a gate, not a vault: it stops casual use and shows
-who uses the page, but a skilled person can copy the code. Nothing secret is kept in the page.
+### Google sign-in, units and Admin screen
+With `logUrl` and `googleClientId` set, each person signs in once per phone with **Sign in with Google**.
+The sheet's script asks Google to confirm the Gmail, then looks it up in the **Users** tab. No passwords,
+no IDs to type; the phone keeps a session for 60 days. Switching a person off signs out all their phones.
+
+- **Roles** can be more than one (e.g. Walker, Owner, Admin). Walker sends findings, Owner gets findings
+  to close, Admin manages people and settings and sees all units.
+- **Business Unit**: people see and assign only to people of their own unit. The script checks this, not only
+  the page. Admin sees and assigns across all units.
+- **Photo**: the Google profile photo is saved on first sign-in; until then a coloured circle with initials.
+- **Admin screen** (Admin tab on the page): People (add by Gmail, unit, roles, on/off), Units, Areas
+  (shared for a unit or all units), Categories (shared, and the default owner of each category in each unit).
+  It writes the **Users** and **Gemba Settings** tabs; nothing is deleted, "off" only hides.
+- The sheet owner's first sign-in fills their Gmail into the first Admin row that has none, so the owner
+  cannot be locked out.
+
+One-time Google setup: Google Cloud console > new project > Google Auth Platform (External, app name,
+support email) > Clients > Create client > Web application > Authorized JavaScript origins
+`https://ahsanul-haque-mfg.github.io` > copy the Client ID. Paste it at the top of `Code.gs`
+(`CLIENT_ID`) and in `config.js` (`googleClientId`). It is not a secret.
+Then Deploy > Manage deployments > Edit > Version: New version > Deploy (the web address stays the same)
+and allow the new permission (the script now asks Google to check sign-ins).
+
+Note: Google sign-in does not work inside some in-app browsers. Open the link in Chrome (WhatsApp on
+Android opens Chrome by itself).
 
 ## Gemba finding IDs and categories
 Each finding gets a fixed ID such as `GW-261213-0931-01` (walk date, start time, number), shown in
@@ -58,12 +74,12 @@ Copying, modifying, rebranding or selling the code is not permitted without writ
 
 ### Owner follow-up (My Findings)
 
-Roles in the Users tab: **Walker** sends findings, **Owner** closes the ones sent to them, **Admin** sees all open findings and assigns.
+- The walker picks an owner for each finding (name with photo). The Admin's default owner for the category
+  in that unit is pre-picked; one tap changes it, or "Unassigned".
+- An owner signs in → **My Findings** tab → writes what was done → adds an after photo/video → **✓ Closed**
+  → shares a "Closed" card to the WhatsApp group.
+- "Not mine" sends it to another owner of the same unit; the sheet keeps a Forward Log (who, to whom, when).
+- The sheet keeps text plus one small copy (about 20 KB) of each finding's first photo, so the owner sees
+  the problem. Full photos, videos and after photos stay on the phone and go into WhatsApp.
 
-- The walker picks an owner for each finding. "Default for Categories" in Users pre-picks one (e.g. Safety → Jamal); one tap changes it, or "Unassigned".
-- An owner opens the same link with their ID → **My Findings** tab → writes what was done → adds an after photo/video → **✓ Closed** → shares a "Closed" card to the WhatsApp group.
-- "Not mine" sends it to another person; the sheet keeps a Forward Log (who sent it to whom, when).
-- The sheet keeps text plus one small copy (about 20 KB) of each finding's first photo, so the owner sees the problem. Full photos, videos and after photos stay on the phone and go into WhatsApp.
-- The ID is a door, not a lock: anyone who knows a valid ID can open the page as that person. Use random IDs, switch off people who leave (Active = No).
-
-সহজ কথায়: যে ঘুরে দেখে সে সমস্যা লেখে আর কার কাজ সেটা বেছে দেয়। যার কাজ সে নিজের ID দিয়ে ঢুকে শুধু নিজের সমস্যাগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। শিটে সব খোলা/বন্ধ হিসাব জমা থাকে।
+সহজ কথায়: সবাই নিজের Gmail দিয়ে একবার ঢোকে। Admin পেজ থেকেই লোক যোগ করে, কে কোন ইউনিটে আর কী কাজ (Walker/Owner/Admin, একসাথে একাধিকও) ঠিক করে দেয়। যে ঘুরে দেখে সে সমস্যা লেখে আর নিজের ইউনিটের কাকে কাজটা দেবে ছবি দেখে বেছে দেয়। যার কাজ সে শুধু নিজেরগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। অন্য ইউনিটের কাউকে কাজ দেওয়া যায় না, শুধু Admin পারে। শিটে সব হিসাব জমা থাকে।

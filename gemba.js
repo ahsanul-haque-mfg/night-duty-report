@@ -11,7 +11,8 @@
   const VIEWS = {
     duty:  { title: "Control Duty Report", sub: "Night surveillance · Safety · Security · Housekeeping" },
     gemba: { title: "Gemba Walk Report",   sub: "Any area · Photo + finding · Auto time" },
-    mine:  { title: "My Findings",         sub: "Findings sent to you · Action · Close · Share" }
+    mine:  { title: "My Findings",         sub: "Findings sent to you · Action · Close · Share" },
+    users: { title: "Admin",               sub: "People · Units · Areas · Categories" }
   };
   function showView(v) {
     if (!VIEWS[v]) v = "duty";
@@ -20,6 +21,7 @@
     for (const id of ["cdMain", "cdBottom"]) $(id).classList.toggle("hidden", v !== "duty");
     for (const id of ["gwMain", "gwBottom"]) $(id).classList.toggle("hidden", v !== "gemba");
     $("ofMain").classList.toggle("hidden", v !== "mine");
+    $("usMain").classList.toggle("hidden", v !== "users");
     window.dispatchEvent(new CustomEvent("ndr-view", { detail: v }));
     for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-selected", b.dataset.view === v);
     if (v === "gemba" && !gw.walker) { gw.walker = profileName(); $("gw_walker").value = gw.walker; }
@@ -101,7 +103,10 @@
   // and shown again. Areas the user added can be renamed or deleted. All stays on this phone.
   const FIXED = G.fixedAreas || [];
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  const areas = () => [...FIXED, ...G.areas.filter((a) => !own.hidden.includes(a)), ...own.areas];
+  // Shared areas / categories: set by the Admin for this person's unit (sheet), same on every phone.
+  const shared = () => { const L = window.NDR_LOG, u = L && L.on && L.user(); return (u && u.shared) || { areas: [], cats: [] }; };
+  const uniq = (list) => list.filter((a, i) => list.findIndex((b) => same(a, b)) === i);
+  const areas = () => uniq([...FIXED, ...G.areas.filter((a) => !own.hidden.includes(a)), ...shared().areas, ...own.areas]);
   let managing = false, renaming = null;
   function renderAreas() {
     const list = areas(); if (gw.area && !list.includes(gw.area)) list.push(gw.area);
@@ -130,6 +135,7 @@
     $("gwAreaIn").value = name || ""; $("gwAreaOk").textContent = name ? "Save" : "Add";
     $("gwAreaAdd").classList.remove("hidden"); $("gwAreaIn").focus();
   }
+  window.addEventListener("ndr-user", () => renderAreas());   // shared areas arrive after sign-in
   $("gwAreas").addEventListener("click", async (e) => {
     const el = e.target.closest("button"); if (!el) return;
     if (el.id === "gwAreaNew") return openAdd();
@@ -179,7 +185,7 @@
 
   // ---------------- Findings list (grouped by category) ----------------
   // Basic categories (config) are locked; users can add their own with "+ Category" (saved on this phone).
-  const cats = () => [...G.categories, ...own.cats, "Other"];
+  const cats = () => uniq([...G.categories, ...shared().cats, ...own.cats, "Other"]);
   const catOrder = (c) => { const i = cats().indexOf(c); return i < 0 ? 99 : i; };
   const sorted = () => gw.findings.map((f, i) => ({ f, i }))
     .sort((a, b) => catOrder(a.f.cat) - catOrder(b.f.cat) || a.f.at - b.f.at || a.i - b.i).map((x) => x.f);
@@ -246,9 +252,10 @@
     $("xMoreT").textContent = u ? "Action / due date (optional)" : "Action / owner / due date (optional)";
     if (!u) return;
     if (!ex.id && !ex.ownerPicked) { const d = catOwner(ex.cat); ex.ownerId = d ? d.id : ""; }
-    const opts = [{ id: "", name: "Unassigned" }, ...u.people];
+    const opts = [{ id: "", name: "Unassigned" }, ...u.people.filter((p) => (p.roles || []).includes("Owner"))];
     if (ex.ownerId && !opts.some((p) => p.id === ex.ownerId)) opts.push({ id: ex.ownerId, name: ex.owner || ex.ownerId });
     $("x_ownerSel").innerHTML = opts.map((p) => `<option value="${esc(p.id)}"${p.id === (ex.ownerId || "") ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+    window.NDR_LOG.picker($("x_ownerSel")); window.NDR_LOG.syncPicker($("x_ownerSel"));
   }
   $("x_ownerSel").addEventListener("change", () => { ex.ownerPicked = true; ex.ownerId = $("x_ownerSel").value; });
   let catMng = false;
@@ -256,7 +263,7 @@
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.xcat) {
       ex.cat = b.dataset.xcat;
-      if (tracked() && !ex.id && !ex.ownerPicked) { const d = catOwner(ex.cat); ex.ownerId = d ? d.id : ""; $("x_ownerSel").value = ex.ownerId; }
+      if (tracked() && !ex.id && !ex.ownerPicked) { const d = catOwner(ex.cat); ex.ownerId = d ? d.id : ""; $("x_ownerSel").value = ex.ownerId; window.NDR_LOG.syncPicker($("x_ownerSel")); }
       return paintF();
     }
     if (b.dataset.xcnew) { $("xCatAdd").classList.remove("hidden"); return $("xCatIn").focus(); }

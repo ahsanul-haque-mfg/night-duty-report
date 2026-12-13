@@ -1,47 +1,87 @@
 /* Receives rows from the report page (and any other tool) and writes them into
-   the Project Tracker sheet. It also checks user IDs for the page.
+   the Project Tracker sheet. It also signs people in with Google and lets the Admin manage users.
    Paste this into the sheet's Apps Script and deploy it as a web app
-   (see README, "Google Sheet record").
+   (see README, "Google sign-in and users").
 
-   Tabs it uses (they must exist with these names):
-     "Users"           header in row 2, data from row 3   (filled by the admin in the sheet)
+   ONE THING TO FILL IN: paste your Google sign-in Client ID between the quotes below.
+*/
+var CLIENT_ID = '';
+
+/* Tabs it uses (they must exist with these names):
+     "Users"           header in row 2, data from row 3   (Admin adds people from the page, or in the sheet)
      "Usage Log"       header in row 2, data from row 3   (one row per use of a tool)
      "Gemba Findings"  header in row 4, data from row 5   (one row per finding; same ID = same row)
+     "Gemba Settings"  header in row 2, data from row 3   (Units, shared Areas and Categories, default owners)
+
+   Roles: one person can have several (Roles column, e.g. "Walker, Owner, Admin").
+     Walker = sends findings; Owner = gets findings to close; Admin = manages people and settings, sees all.
+
+   How sign-in works: the page shows Google's own "Sign in with Google" button. Google gives the page a
+   signed note with the person's Gmail; this script asks Google to confirm that note, then looks the Gmail
+   up in the Users tab. If it is there and Active = Yes, the phone gets a session key (valid 60 days).
+   The key is kept here only as a scrambled copy (hidden column N). No passwords anywhere.
+   First sign-in of the sheet's owner: if no row has their Gmail yet, it is filled into the first Admin row
+   that has no Gmail, so the owner can never lock themselves out.
+
+   Business Unit: a person sees and assigns only people of their own Business Unit (checked here, not only
+   on the page). Admin sees everyone in the company and can assign across units.
 
    What the web address can do (nothing else):
-     - answer "is this ID allowed?" and, for an active ID, list the people of the same company;
-     - list the open findings assigned to that ID (Admin: all open findings);
-     - add usage rows, add/update findings, and write an owner's feedback on their own findings.
-   It cannot delete anything, and it never touches the Projects / Follow-ups / other tabs.
-
-   Any tool can add usage rows by POSTing:
-     {"type":"usage","rows":[{"at":"2026-12-13T07:30:00Z","tool":"Prism","module":"Planning",
-       "mode":"Telegram","uid":"SH-4821","user":"...","role":"...","area":"...","action":"...",
-       "items":1,"remarks":""}]}
+     - sign in / sign out; tell the page who you are and list the people you can assign to;
+     - list open findings assigned to you (Admin: all open findings);
+     - add usage rows, add/update findings, write an owner's feedback on their own findings;
+     - Admin only: list users and add / change a user; add / change Units, Areas, Categories and the
+       default owner of a category in a unit (never delete: switching off only hides).
+     Everything an Admin does in the page lands in the Users and Gemba Settings tabs.
+   It cannot delete rows, and it never touches the Projects / Follow-ups / other tabs.
 */
-var USERS_TAB = 'Users', USAGE_TAB = 'Usage Log', FINDINGS_TAB = 'Gemba Findings';
-var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5;
+var USERS_TAB = 'Users', USAGE_TAB = 'Usage Log', FINDINGS_TAB = 'Gemba Findings', SETTINGS_TAB = 'Gemba Settings';
+var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 60;
 var DONE = { 'Closed': 1, 'No action': 1 };
+var ROLE_LIST = ['Walker', 'Owner', 'Admin'];
+var SET_TYPES = { 'Unit': 1, 'Area': 1, 'Category': 1 };
+// Users columns (1 = A)
+var U = { id: 1, email: 2, name: 3, company: 4, bu: 5, area: 6, role: 7, cats: 8, active: 9, send: 10,
+  photo: 11, added: 12, used: 13, sess: 14 };
+// Gemba Findings: column T (20) keeps the walker's Business Unit
+var F_BU = 20;
 
-// Page asks:  <web address>?id=SH-4821              -> who am I (ID check)
-//             <web address>?id=SH-4821&view=mine    -> open findings assigned to me
-//             <web address>?id=SH-4821&view=all     -> all open findings (Admin only)
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// Page asks (GET):  ?login=1&token=...          -> sign in with the Google note
+//                   ?sid=...                      -> who am I + people I can assign to
+//                   ?sid=...&view=mine|all|photo  -> findings
+//                   ?sid=...&view=users           -> user list (Admin)
+//                   ?sid=...&act=saveUser&d={...} -> add / change a user (Admin)
+//                   ?sid=...&view=settings        -> Units / Areas / Categories rows (Admin)
+//                   ?sid=...&act=saveSetting&d={...} -> add / change one of them (Admin)
+//                   ?sid=...&act=logout           -> sign out this phone
 function doGet(e) {
-  var out;
+  var p = (e && e.parameter) || {}, lock = null;
   try {
-    var p = (e && e.parameter) || {}, u = findUser_(p.id || '');
-    if (!u) out = { ok: false, reason: 'unknown' };
-    else if (!u.active) out = { ok: false, reason: 'inactive' };
-    else if (p.view === 'mine') out = { ok: true, rows: openFindings_(function (r) { return r.ownerId === u.id; }, true) };
-    else if (p.view === 'all') out = u.role === 'Admin' ? { ok: true, rows: openFindings_(function () { return true; }, false) }
-      : { ok: false, reason: 'not admin' };
-    else if (p.view === 'photo') out = { ok: true, thumb: photo_(u, p.f) };
-    else out = { ok: true, id: u.id, name: u.name, company: u.company, area: u.area, role: u.role,
-      findings: u.findings, people: people_(u.company), catOwners: catOwners_(u.company) };
+    if (p.login) { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(login_(p.token)); }
+    var u = sessionUser_(p.sid);
+    if (!u) return json_({ ok: false, reason: 'signin' });
+    if (!u.active) return json_({ ok: false, reason: 'inactive' });
+    if (p.act === 'logout') { lock = LockService.getScriptLock(); lock.waitLock(20000); dropSession_(u, p.sid); return json_({ ok: true }); }
+    if (p.act === 'saveUser' || p.act === 'saveSetting') {
+      if (!u.admin) return json_({ ok: false, reason: 'not admin' });
+      lock = LockService.getScriptLock(); lock.waitLock(20000);
+      var d = JSON.parse(p.d || '{}');
+      return json_(p.act === 'saveUser' ? saveUser_(u, d) : saveSetting_(u, d));
+    }
+    if (p.view === 'users') return json_(u.admin ? { ok: true, users: userList_(u) } : { ok: false, reason: 'not admin' });
+    if (p.view === 'settings') return json_(u.admin ? { ok: true, rows: settings_() } : { ok: false, reason: 'not admin' });
+    if (p.view === 'mine') return json_({ ok: true, rows: openFindings_(function (r) { return r.ownerId === u.id; }, true) });
+    if (p.view === 'all') return json_(u.admin ? { ok: true, rows: openFindings_(function () { return true; }, false) }
+      : { ok: false, reason: 'not admin' });
+    if (p.view === 'photo') return json_({ ok: true, thumb: photo_(u, p.f) });
+    return json_(me_(u));
   } catch (err) {
-    out = { ok: false, reason: 'error' };
+    return json_({ ok: false, reason: 'error' });
+  } finally {
+    if (lock) lock.releaseLock();
   }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 function doPost(e) {
@@ -50,9 +90,11 @@ function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
     var rows = (body.rows || []).slice(0, 100);
-    if (body.type === 'usage') addUsage_(rows);
-    if (body.type === 'findings') upsertFindings_(rows);
-    if (body.type === 'feedback') feedback_(body.uid, rows);
+    var u = sessionUser_(body.sid);
+    if (!u || !u.active) return ContentService.createTextOutput('signin');
+    if (body.type === 'usage') addUsage_(u, rows);
+    if (body.type === 'findings') upsertFindings_(u, rows);
+    if (body.type === 'feedback') feedback_(u, rows);
     return ContentService.createTextOutput('ok');
   } catch (err) {
     return ContentService.createTextOutput('error');
@@ -69,58 +111,193 @@ function txt_(v) { return String(v == null ? '' : v).slice(0, 500); }
 function when_(v) { var d = new Date(v); return isNaN(d) ? new Date() : d; }
 function yes_(v) { return String(v).trim().toLowerCase() === 'yes'; }
 function key_(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+function mail_(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
+function url_(v) { v = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/.test(v) && v.length < 600 ? v : ''; }
 
-// Users: User ID | Name | Company | Area | Role | Default for Categories | Active | Send Findings | Added | Last Used
+// ---------------- Users ----------------
+function usersSheet_() { return SpreadsheetApp.getActive().getSheetByName(USERS_TAB); }
 function users_() {
-  var sh = SpreadsheetApp.getActive().getSheetByName(USERS_TAB);
+  var sh = usersSheet_();
   if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
-  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, 8).getValues()
+  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.sess).getValues()
     .map(function (r, i) {
-      var role = txt_(r[4]).trim();
-      return { row: USERS_FIRST_ROW + i, id: key_(r[0]), name: txt_(r[1]), company: txt_(r[2]), area: txt_(r[3]),
-        role: role === 'Owner' || role === 'Admin' ? role : 'Walker',
-        cats: txt_(r[5]).split(',').map(function (c) { return c.trim().toLowerCase(); }).filter(String),
-        active: yes_(r[6]), findings: yes_(r[7]) };
+      var rs = roles_(r[U.role - 1]);
+      return { row: USERS_FIRST_ROW + i, id: key_(r[U.id - 1]), email: mail_(r[U.email - 1]), name: txt_(r[U.name - 1]),
+        company: txt_(r[U.company - 1]).trim(), bu: txt_(r[U.bu - 1]).trim(), area: txt_(r[U.area - 1]),
+        roles: rs, role: rs[rs.length - 1], admin: rs.indexOf('Admin') >= 0, owner: rs.indexOf('Owner') >= 0,
+        catsText: txt_(r[U.cats - 1]),
+        cats: txt_(r[U.cats - 1]).split(',').map(function (c) { return c.trim().toLowerCase(); }).filter(String),
+        active: yes_(r[U.active - 1]), findings: rs.indexOf('Walker') >= 0 && String(r[U.send - 1]).trim().toLowerCase() !== 'no', photo: url_(r[U.photo - 1]),
+        used: r[U.used - 1], sess: String(r[U.sess - 1] || '') };
     })
     .filter(function (u) { return u.id; });
 }
 function findUser_(id) {
   var k = key_(id); if (!k) return null;
-  var list = users_();
-  for (var i = 0; i < list.length; i++) if (list[i].id === k) return list[i];
-  return null;
+  return users_().filter(function (u) { return u.id === k; })[0] || null;
 }
-// Active people of the same company (for the Owner list and Forward)
-function people_(company) {
-  return users_().filter(function (u) { return u.active && u.name && u.company === company; })
-    .map(function (u) { return { id: u.id, name: u.name, role: u.role }; });
+// Can "a" see / assign to "b"? Same company, and same Business Unit unless "a" is an Admin.
+function scope_(a, b) { return a.company === b.company && (a.admin || a.bu === b.bu); }
+// "Owner, admin" -> ['Owner', 'Admin'] (fixed order). Empty = Walker.
+function roles_(v) {
+  var t = String(v || '').toLowerCase();
+  var out = ROLE_LIST.filter(function (r) { return t.indexOf(r.toLowerCase()) >= 0; });
+  return out.length ? out : ['Walker'];
 }
-// Category -> default owner, from the "Default for Categories" column (lower-case category names)
-function catOwners_(company) {
-  var m = {};
-  users_().forEach(function (u) {
-    if (!u.active || u.company !== company) return;
-    u.cats.forEach(function (c) { if (!m[c]) m[c] = { id: u.id, name: u.name }; });
-  });
+function person_(u) { return { id: u.id, name: u.name, roles: u.roles, bu: u.bu, area: u.area, photo: u.photo }; }
+function people_(u) {
+  return users_().filter(function (p) { return p.active && p.name && scope_(u, p); }).map(person_);
+}
+// Category -> default owner for this person's unit: Gemba Settings first (own unit, then "all units"),
+// then the old "Default for Categories" column of the Users tab.
+function catOwners_(u) {
+  var m = {}, ok = {};
+  users_().forEach(function (p) { if (p.active && scope_(u, p)) ok[p.id] = p; });
+  settings_().filter(function (s) { return s.type === 'Category' && s.active && s.owner && (s.bu === u.bu || !s.bu); })
+    .sort(function (a, b) { return (b.bu === u.bu) - (a.bu === u.bu); })
+    .forEach(function (s) { var c = s.name.toLowerCase(), p = ok[s.owner]; if (p && !m[c]) m[c] = { id: p.id, name: p.name }; });
+  Object.keys(ok).map(function (k) { return ok[k]; })
+    .sort(function (a, b) { return (b.bu === u.bu) - (a.bu === u.bu); })
+    .forEach(function (p) { p.cats.forEach(function (c) { if (!m[c]) m[c] = { id: p.id, name: p.name }; }); });
   return m;
 }
-function touch_(u) {
-  var sh = SpreadsheetApp.getActive().getSheetByName(USERS_TAB);
-  if (sh && u) sh.getRange(u.row, 10).setValue(new Date());
+// Shared lists for the page: units, and the areas / categories for this person's unit (plus "all units")
+function shared_(u) {
+  var s = settings_().filter(function (x) { return x.active; }), mine = function (x) { return !x.bu || x.bu === u.bu; };
+  var names = function (t) { return s.filter(function (x) { return x.type === t && mine(x); }).map(function (x) { return x.name; }); };
+  return { units: s.filter(function (x) { return x.type === 'Unit'; }).map(function (x) { return x.name; }),
+    areas: names('Area'), cats: names('Category') };
+}
+function me_(u) {
+  return { ok: true, id: u.id, name: u.name, email: u.email, company: u.company, bu: u.bu, area: u.area, role: u.role,
+    roles: u.roles, findings: u.findings, photo: u.photo, people: people_(u), catOwners: catOwners_(u), shared: shared_(u) };
+}
+function touch_(u) { var sh = usersSheet_(); if (sh && u) sh.getRange(u.row, U.used).setValue(new Date()); }
+
+// ---------------- Google sign-in and sessions ----------------
+function login_(token) {
+  if (!CLIENT_ID) return { ok: false, reason: 'setup' };
+  if (!token) return { ok: false, reason: 'signin' };
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return { ok: false, reason: 'signin' };
+  var t = JSON.parse(res.getContentText());
+  var good = t.aud === CLIENT_ID && String(t.email_verified) === 'true' && Number(t.exp) * 1000 > Date.now() &&
+    (t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com');
+  if (!good || !t.email) return { ok: false, reason: 'signin' };
+  var email = mail_(t.email), sh = usersSheet_(), list = users_();
+  var u = list.filter(function (x) { return x.email === email; })[0];
+  if (!u && email === mail_(Session.getEffectiveUser().getEmail())) {   // sheet owner, first time
+    u = list.filter(function (x) { return x.admin && !x.email; })[0];
+    if (u) { sh.getRange(u.row, U.email).setValue(email); u.email = email; }
+  }
+  if (!u) return { ok: false, reason: 'not registered', email: email };
+  if (!u.active) return { ok: false, reason: 'inactive' };
+  var pic = url_(t.picture);
+  if (pic && !u.photo) { sh.getRange(u.row, U.photo).setValue(pic); u.photo = pic; }
+  if (!u.name && t.name) { sh.getRange(u.row, U.name).setValue(txt_(t.name)); u.name = txt_(t.name); }
+  var sid = Utilities.getUuid() + Utilities.getUuid();
+  var keep = sessions_(u).slice(-2);
+  keep.push(hash_(sid) + '|' + (Date.now() + SESSION_DAYS * 864e5));
+  sh.getRange(u.row, U.sess).setValue(keep.join(' '));
+  touch_(u);
+  var out = me_(u); out.sid = sid; return out;
+}
+function hash_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s))
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function sessions_(u) {   // live entries "hash|expiry"
+  return u.sess.split(' ').filter(function (s) { var p = s.split('|'); return p[0] && Number(p[1]) > Date.now(); });
+}
+function sessionUser_(sid) {
+  if (!sid || String(sid).length < 40) return null;
+  var h = hash_(sid);
+  return users_().filter(function (u) {
+    return sessions_(u).some(function (s) { return s.split('|')[0] === h; });
+  })[0] || null;
+}
+function dropSession_(u, sid) {
+  var h = hash_(sid);
+  usersSheet_().getRange(u.row, U.sess).setValue(sessions_(u).filter(function (s) { return s.split('|')[0] !== h; }).join(' '));
+}
+
+// ---------------- Admin: users ----------------
+function userList_(admin) {
+  return users_().filter(function (u) { return u.company === admin.company || !u.company; }).map(function (u) {
+    return { id: u.id, email: u.email, name: u.name, company: u.company, bu: u.bu, area: u.area, role: u.role,
+      roles: u.roles, cats: u.catsText, active: u.active, findings: u.findings, photo: u.photo,
+      used: u.used instanceof Date ? u.used.toISOString() : '' };
+  });
+}
+// d: {id (empty = new), email, name, bu, area, roles: ['Walker','Owner','Admin'], cats, active, photo}
+function saveUser_(admin, d) {
+  var sh = usersSheet_(), list = users_();
+  var email = mail_(d.email), name = txt_(d.name).trim().slice(0, 80);
+  var rs = ROLE_LIST.filter(function (r) { return (d.roles || []).indexOf(r) >= 0; });
+  if (!rs.length) return { ok: false, reason: 'Pick at least one role.' };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, reason: 'Gmail address looks wrong.' };
+  if (!name) return { ok: false, reason: 'Name is needed.' };
+  var u = d.id ? list.filter(function (x) { return x.id === key_(d.id); })[0] : null;
+  if (d.id && !u) return { ok: false, reason: 'User not found.' };
+  if (list.some(function (x) { return x.email === email && (!u || x.id !== u.id); })) return { ok: false, reason: 'This Gmail is already on the list.' };
+  var active = d.active !== false, send = rs.indexOf('Walker') >= 0;
+  if (u && u.id === admin.id && (rs.indexOf('Admin') < 0 || !active)) return { ok: false, reason: 'You cannot remove your own Admin access.' };
+  var vals = [email, name, admin.company, txt_(d.bu).trim().slice(0, 60), txt_(d.area).slice(0, 80), rs.join(', '),
+    txt_(d.cats).slice(0, 200), active ? 'Yes' : 'No', send ? 'Yes' : 'No'];
+  if (u) {
+    sh.getRange(u.row, U.email, 1, vals.length).setValues([vals]);
+    if (d.photo !== undefined) sh.getRange(u.row, U.photo).setValue(url_(d.photo));
+    if (!active) sh.getRange(u.row, U.sess).setValue('');   // switched off: sign out every phone
+  } else {
+    var taken = {}; list.forEach(function (x) { taken[x.id] = 1; });
+    var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-', id;
+    do { id = pre + (1000 + Math.floor(Math.random() * 9000)); } while (taken[id]);
+    var row = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW);
+    room_(sh, row);
+    sh.getRange(row, U.id, 1, vals.length + 1).setValues([[id].concat(vals)]);
+    sh.getRange(row, U.photo, 1, 2).setValues([[url_(d.photo), new Date()]]);
+  }
+  return { ok: true, users: userList_(admin) };
+}
+// ---------------- Admin: Gemba Settings (Units, Areas, Categories) ----------------
+// Gemba Settings: Type | Business Unit | Name | Default Owner ID | Active | Changed
+function settingsSheet_() { return SpreadsheetApp.getActive().getSheetByName(SETTINGS_TAB); }
+function settings_() {
+  var sh = settingsSheet_();
+  if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
+  return sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, 5).getValues().map(function (r, i) {
+    return { row: USERS_FIRST_ROW + i, type: txt_(r[0]).trim(), bu: txt_(r[1]).trim(), name: txt_(r[2]).trim(),
+      owner: key_(r[3]), active: String(r[4]).trim().toLowerCase() !== 'no' };
+  }).filter(function (s) { return SET_TYPES[s.type] && s.name; });
+}
+// d: {type, bu, name, owner, active, was: {bu, name}}. Same type + unit + name = same row (case ignored).
+function saveSetting_(admin, d) {
+  var type = SET_TYPES[d.type] ? d.type : '', name = txt_(d.name).trim().slice(0, 60);
+  var bu = type === 'Unit' ? '' : txt_(d.bu).trim().slice(0, 60);
+  if (!type || !name) return { ok: false, reason: 'Name is needed.' };
+  var owner = key_(d.owner);
+  if (owner && !users_().some(function (p) { return p.id === owner && p.active; })) return { ok: false, reason: 'That person is not active.' };
+  var sh = settingsSheet_(), list = settings_(), low = function (v) { return String(v || '').toLowerCase(); };
+  var was = d.was || { bu: bu, name: name };
+  var hit = function (b, n) { return list.filter(function (s) { return s.type === type && low(s.bu) === low(b) && low(s.name) === low(n); })[0]; };
+  var row = hit(was.bu, was.name), clash = hit(bu, name);
+  if (clash && row && clash.row !== row.row) return { ok: false, reason: 'This name is already there.' };
+  row = row || clash;
+  var vals = [[type, bu, name, owner, d.active === false ? 'No' : 'Yes', new Date()]];
+  if (row) sh.getRange(row.row, 1, 1, 6).setValues(vals);
+  else { var r = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW); room_(sh, r); sh.getRange(r, 1, 1, 6).setValues(vals); }
+  return { ok: true, rows: settings_() };
 }
 
 // Usage Log: Date-Time | Tool | Module | Mode | User Name | Role | Area | Action | Items | Remarks | User ID | Company
-// Name and company come from the Users tab when the ID is known; unknown IDs are still counted.
-function addUsage_(rows) {
+// Name, ID and company come from the signed-in user, not from the phone.
+function addUsage_(u, rows) {
   var sh = SpreadsheetApp.getActive().getSheetByName(USAGE_TAB);
   if (!sh || !rows.length) return;
-  var seen = {};
+  touch_(u);
   var out = rows.map(function (r) {
-    var u = r.uid ? findUser_(r.uid) : null;
-    if (u && !seen[u.id]) { touch_(u); seen[u.id] = 1; }
-    return [when_(r.at), txt_(r.tool), txt_(r.module), txt_(r.mode), txt_(u ? u.name : r.user), txt_(r.role),
-      txt_(r.area), txt_(r.action), Number(r.items) || 0, txt_(r.remarks),
-      u ? u.id : (r.uid ? key_(r.uid) + ' (not in Users)' : ''), u ? u.company : ''];
+    return [when_(r.at), txt_(r.tool), txt_(r.module), txt_(r.mode), u.name, u.roles.join(', '),
+      txt_(r.area), txt_(r.action), Number(r.items) || 0, txt_(r.remarks), u.id, u.company];
   });
   var start = Math.max(sh.getLastRow() + 1, 3);
   room_(sh, start + out.length - 1);
@@ -129,19 +306,15 @@ function addUsage_(rows) {
 
 // Gemba Findings: ID | Date-Time | Area | Category | Finding | Photo / Video | Walked By | Report File |
 //   Owner | Action / Feedback | Due Date | Status | Closed Date | Closure Remark | Days Open |
-//   Owner ID | Forward Log | After Photo / Video
-// Written only for users with Active = Yes and Send Findings = Yes.
+//   Owner ID | Forward Log | After Photo / Video | Before Photo (small) | Business Unit
+// Written only for users with Active = Yes and Send Findings = Yes. The owner must be in the walker's
+// Business Unit (Admin: anyone in the company); otherwise the finding stays Unassigned.
 // The page fills A:H (and I:K only while they are empty). Status and closure are filled in the sheet.
-function upsertFindings_(rows) {
+function upsertFindings_(u, rows) {
   var sh = SpreadsheetApp.getActive().getSheetByName(FINDINGS_TAB);
-  if (!sh || !rows.length) return;
-  var ok = {};
-  rows = rows.filter(function (r) {
-    var k = key_(r.uid);
-    if (!(k in ok)) { var u = findUser_(k); ok[k] = !!(u && u.active && u.findings); }
-    return ok[k];
-  });
-  if (!rows.length) return;
+  if (!sh || !rows.length || !u.findings) return;
+  var okOwner = {};
+  people_(u).forEach(function (p) { okOwner[p.id] = p.name; });
   var last = sh.getLastRow(), ids = {};
   if (last >= FINDINGS_FIRST_ROW) {
     sh.getRange(FINDINGS_FIRST_ROW, 1, last - FINDINGS_FIRST_ROW + 1, 1).getValues()
@@ -153,21 +326,23 @@ function upsertFindings_(rows) {
     var id = txt_(r.id); if (!id) return;
     var base = [id, when_(r.at), txt_(r.area), txt_(r.cat), txt_(r.text), txt_(r.media), txt_(r.walker), txt_(r.report)];
     var due = r.due ? new Date(r.due + 'T00:00:00') : '';
+    var oid = okOwner[key_(r.ownerId)] ? key_(r.ownerId) : '', oname = oid ? okOwner[oid] : '';
     var row = ids[id];
     if (row) {
       sh.getRange(row, 1, 1, 8).setValues([base]);
       var cur = sh.getRange(row, 9, 1, 3).getValues()[0];
       var curId = sh.getRange(row, 16).getValue();
-      var keep = [cur[0] && cur[0] !== 'Unassigned' ? cur[0] : (txt_(r.owner) || cur[0]), cur[1] || txt_(r.action), cur[2] || due];
+      var keep = [cur[0] && cur[0] !== 'Unassigned' ? cur[0] : (oname || cur[0]), cur[1] || txt_(r.action), cur[2] || due];
       sh.getRange(row, 9, 1, 3).setValues([keep]);
-      if (!curId && r.ownerId) sh.getRange(row, 16).setValue(key_(r.ownerId));
+      if (!curId && oid) sh.getRange(row, 16).setValue(oid);
       if (thumb_(r.thumb) && !sh.getRange(row, 19).getValue()) sh.getRange(row, 19).setValue(thumb_(r.thumb));
     } else {
       row = next++; ids[id] = row;
-      sh.getRange(row, 1, 1, 12).setValues([base.concat([txt_(r.owner) || 'Unassigned', txt_(r.action), due,
+      sh.getRange(row, 1, 1, 12).setValues([base.concat([oname || 'Unassigned', txt_(r.action), due,
         r.status === 'OK' ? 'No action' : 'Open'])]);
-      if (r.ownerId) sh.getRange(row, 16).setValue(key_(r.ownerId));
+      if (oid) sh.getRange(row, 16).setValue(oid);
       if (thumb_(r.thumb)) sh.getRange(row, 19).setValue(thumb_(r.thumb));
+      sh.getRange(row, F_BU).setValue(u.bu);
       sh.getRange(row, 15).setFormula('=IF(B' + row + '="","",IF(M' + row + '<>"",INT(M' + row + '),TODAY())-INT(B' + row + '))');
     }
   });
@@ -178,11 +353,11 @@ function findingRows_() {
   var sh = SpreadsheetApp.getActive().getSheetByName(FINDINGS_TAB);
   var last = sh ? sh.getLastRow() : 0;
   if (last < FINDINGS_FIRST_ROW) return { sh: sh, rows: [] };
-  var vals = sh.getRange(FINDINGS_FIRST_ROW, 1, last - FINDINGS_FIRST_ROW + 1, 19).getValues();
+  var vals = sh.getRange(FINDINGS_FIRST_ROW, 1, last - FINDINGS_FIRST_ROW + 1, F_BU).getValues();
   return { sh: sh, rows: vals.map(function (v, i) {
     return { row: FINDINGS_FIRST_ROW + i, id: txt_(v[0]), at: v[1], area: txt_(v[2]), cat: txt_(v[3]), text: txt_(v[4]),
       media: txt_(v[5]), walker: txt_(v[6]), report: txt_(v[7]), owner: txt_(v[8]), action: txt_(v[9]), due: v[10],
-      status: txt_(v[11]) || 'Open', ownerId: key_(v[15]), forwards: txt_(v[16]), thumb: String(v[18] || '') };
+      status: txt_(v[11]) || 'Open', ownerId: key_(v[15]), forwards: txt_(v[16]), thumb: String(v[18] || ''), bu: txt_(v[19]) };
   }).filter(function (r) { return r.id; }) };
 }
 function iso_(d) { return d instanceof Date ? d.toISOString() : ''; }
@@ -190,27 +365,27 @@ function openFindings_(keep, withPhoto) {
   return findingRows_().rows.filter(function (r) { return !DONE[r.status] && keep(r); }).slice(-300)
     .map(function (r) {
       return { thumb: withPhoto ? r.thumb : '', hasPhoto: !!r.thumb, id: r.id, at: iso_(r.at), area: r.area, cat: r.cat, text: r.text, media: r.media, walker: r.walker,
-        report: r.report, owner: r.owner, ownerId: r.ownerId, action: r.action, due: iso_(r.due), status: r.status, forwards: r.forwards };
+        report: r.report, owner: r.owner, ownerId: r.ownerId, action: r.action, due: iso_(r.due), status: r.status, forwards: r.forwards, bu: r.bu };
     });
 }
 // Small before photo (about 20 KB, made on the phone). Only a JPEG data address under the cell limit is kept.
 function thumb_(t) { t = String(t || ''); return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(t) && t.length < 45000 ? t : ''; }
 function photo_(u, id) {
   var r = findingRows_().rows.filter(function (x) { return x.id === txt_(id); })[0];
-  return r && (r.ownerId === u.id || u.role === 'Admin') ? r.thumb : '';
+  return r && (r.ownerId === u.id || u.admin) ? r.thumb : '';
 }
 function stamp_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd-MMM HH:mm'); }
 // rows: [{id, action, status: "In progress"|"Closed", after, to}]  (to = forward / assign to this User ID)
 // Only the finding's current owner (or an Admin) can write; only feedback columns are touched.
-function feedback_(uid, rows) {
-  var u = findUser_(uid); if (!u || !u.active) return;
+// Send / assign only to someone the sender may assign to (own Business Unit; Admin: whole company).
+function feedback_(u, rows) {
   var all = findingRows_(), sh = all.sh, byId = {};
   all.rows.forEach(function (r) { byId[r.id] = r; });
   rows.forEach(function (f) {
     var r = byId[txt_(f.id)]; if (!r) return;
-    if (r.ownerId !== u.id && u.role !== 'Admin') return;
+    if (r.ownerId !== u.id && !u.admin) return;
     if (f.to) {
-      var t = findUser_(f.to); if (!t || !t.active) return;
+      var t = findUser_(f.to); if (!t || !t.active || !scope_(u, t)) return;
       var log = (r.forwards ? r.forwards + '\n' : '') + stamp_() + ' ' + (u.name || u.id) + ' > ' + (t.name || t.id) +
         (f.action ? ': ' + txt_(f.action) : '');
       sh.getRange(r.row, 9).setValue(t.name || t.id);

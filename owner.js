@@ -1,4 +1,4 @@
-/* My Findings - the owner's side of the Gemba follow-up. Needs a User ID with Role Owner or Admin.
+/* My Findings - the owner's side of the Gemba follow-up. Needs a signed-in person with Role Owner or Admin.
    - Owner: sees the open findings sent to them, writes what was done, adds an after photo/video,
      taps Closed and shares a "Closed" card to the WhatsApp group. "Not mine" sends it to someone else.
    - Admin: sees all open findings (filter by owner or Unassigned) and can assign them.
@@ -12,7 +12,7 @@
 
   let rows = [], cur = null, after = { photos: [], videos: [] }, filter = "";
   const me = () => L.user();
-  const isAdmin = () => (me() || {}).role === "Admin";
+  const isAdmin = () => L.has("Admin");
   const day = (iso) => iso ? new Date(iso) : null;
   const dmy = (d) => d ? d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "";
   const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -21,7 +21,7 @@
 
   // ---------------- Tab shows only for Owner / Admin ----------------
   function showTab() {
-    const u = me(), ok = !!u && (u.role === "Owner" || u.role === "Admin");
+    const ok = L.has("Owner") || L.has("Admin");
     $("tabMine").classList.toggle("hidden", !ok);
   }
   window.addEventListener("ndr-user", showTab);
@@ -35,7 +35,7 @@
     lastLoad = Date.now();
     const u = me();
     $("ofList").innerHTML = ""; $("ofKpi").innerHTML = "";
-    if (!u) { $("ofMsg").textContent = "Enter your User ID first."; return; }
+    if (!u) { $("ofMsg").textContent = "Sign in first."; return; }
     if (!navigator.onLine) { $("ofMsg").textContent = "Internet is needed to see your findings."; return; }
     $("ofMsg").textContent = "Loading..."; loading = true;
     try {
@@ -92,8 +92,9 @@
       <div id="oBefore">${cur.thumb ? `<img class="of-big" src="${esc(cur.thumb)}" alt="Before">` : ""}</div>`;
     if (cur.hasPhoto && !cur.thumb) beforePhoto(cur);
     $("o_action").value = cur.action || "";
-    const u = me(), people = (u.people || []).filter((p) => p.id !== cur.ownerId);
+    const u = me(), people = (u.people || []).filter((p) => p.id !== cur.ownerId && (p.roles || []).includes("Owner"));
     $("o_to").innerHTML = '<option value="">Pick a person</option>' + people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    L.picker($("o_to")); L.syncPicker($("o_to"));
     $("oFwdT").textContent = isAdmin() ? "Assign / send to someone" : "Not mine: send to someone else";
     $("oFwd").open = isAdmin() && !cur.ownerId;
     $("oErr").textContent = ""; thumbs(); $("oDialog").showModal();

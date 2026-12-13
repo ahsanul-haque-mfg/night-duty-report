@@ -9,9 +9,11 @@ window.APP_CONFIG = {
   companyName: "", // optional, shown above the title in Excel
 
   // Google Sheet record (Project Tracker > Usage Log and Gemba Findings tabs).
-  // Paste the web-app address of the sheet's script here. "" = off (the page works the same, no User ID screen).
-  // When set, the page asks each phone once for a User ID from the sheet's "Users" tab.
+  // Paste the web-app address of the sheet's script here. "" = off (the page works the same, no sign-in screen).
+  // When set, people sign in once per phone with their Gmail, which must be on the sheet's "Users" tab.
   logUrl: "https://script.google.com/macros/s/AKfycbw4olj2h15DCxsLonFLpRUmoA3ds-MIWyBb4-aS_O_cfFinRIJ3EuhyPl8cd6bm94BD/exec",
+  // Google sign-in Client ID (Google Cloud > Clients). Not a secret. The same ID goes at the top of Code.gs.
+  googleClientId: "",
 
   // Photos placed side by side in one Excel row. Extra photos go to the next row.
   photosPerRow: 2,
