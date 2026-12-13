@@ -168,7 +168,7 @@ function upsertFindings_(rows) {
         r.status === 'OK' ? 'No action' : 'Open'])]);
       if (r.ownerId) sh.getRange(row, 16).setValue(key_(r.ownerId));
       if (thumb_(r.thumb)) sh.getRange(row, 19).setValue(thumb_(r.thumb));
-      sh.getRange(row, 15).setFormula('=IF(B' + row + '="","",IF(M' + row + '<>"",M' + row + ',TODAY())-INT(B' + row + '))');
+      sh.getRange(row, 15).setFormula('=IF(B' + row + '="","",IF(M' + row + '<>"",INT(M' + row + '),TODAY())-INT(B' + row + '))');
     }
   });
 }
