@@ -1,11 +1,8 @@
 /* Receives rows from the report page (and any other tool) and writes them into
-   the Project Tracker sheet. It also signs people in with Google and lets the Admin manage users.
-   Paste this into the sheet's Apps Script and deploy it as a web app
-   (see README, "Google sign-in and users").
-
-   ONE THING TO FILL IN: paste your Google sign-in Client ID between the quotes below.
+   the Project Tracker sheet. It also signs people in with a code sent to their Gmail and lets the
+   Admin manage users. Paste this into the sheet's Apps Script and deploy it as a web app
+   (see README, "Sign-in, units and Admin screen"). Nothing to fill in.
 */
-var CLIENT_ID = '';
 
 /* Tabs it uses (they must exist with these names):
      "Users"           header in row 2, data from row 3   (Admin adds people from the page, or in the sheet)
@@ -16,10 +13,10 @@ var CLIENT_ID = '';
    Roles: one person can have several (Roles column, e.g. "Walker, Owner, Admin").
      Walker = sends findings; Owner = gets findings to close; Admin = manages people and settings, sees all.
 
-   How sign-in works: the page shows Google's own "Sign in with Google" button. Google gives the page a
-   signed note with the person's Gmail; this script asks Google to confirm that note, then looks the Gmail
-   up in the Users tab. If it is there and Active = Yes, the phone gets a session key (valid 60 days).
-   The key is kept here only as a scrambled copy (hidden column N). No passwords anywhere.
+   How sign-in works: the person types their Gmail. If it is in the Users tab with Active = Yes, this script
+   mails a 6-digit code to that Gmail (good for 10 minutes, 5 tries). The right code gives the phone a
+   session key (valid 30 days). Codes and keys are kept here only as scrambled copies (key: hidden column N).
+   No passwords anywhere. Mail goes out from the sheet owner's Gmail.
    First sign-in of the sheet's owner: if no row has their Gmail yet, it is filled into the first Admin row
    that has no Gmail, so the owner can never lock themselves out.
 
@@ -36,7 +33,7 @@ var CLIENT_ID = '';
    It cannot delete rows, and it never touches the Projects / Follow-ups / other tabs.
 */
 var USERS_TAB = 'Users', USAGE_TAB = 'Usage Log', FINDINGS_TAB = 'Gemba Findings', SETTINGS_TAB = 'Gemba Settings';
-var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 60;
+var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 30, CODE_MIN = 10, CODE_TRIES = 5;
 var DONE = { 'Closed': 1, 'No action': 1 };
 var ROLE_LIST = ['Walker', 'Owner', 'Admin'];
 var SET_TYPES = { 'Unit': 1, 'Area': 1, 'Category': 1 };
@@ -48,7 +45,8 @@ var F_BU = 20;
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// Page asks (GET):  ?login=1&token=...          -> sign in with the Google note
+// Page asks (GET):  ?act=code&email=...          -> mail a sign-in code
+//                   ?act=verify&email=...&code=.. -> check the code, start a session
 //                   ?sid=...                      -> who am I + people I can assign to
 //                   ?sid=...&view=mine|all|photo  -> findings
 //                   ?sid=...&view=users           -> user list (Admin)
@@ -59,7 +57,10 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 function doGet(e) {
   var p = (e && e.parameter) || {}, lock = null;
   try {
-    if (p.login) { lock = LockService.getScriptLock(); lock.waitLock(20000); return json_(login_(p.token)); }
+    if (p.act === 'code' || p.act === 'verify') {
+      lock = LockService.getScriptLock(); lock.waitLock(20000);
+      return json_(p.act === 'code' ? sendCode_(p.email) : verify_(p.email, p.code));
+    }
     var u = sessionUser_(p.sid);
     if (!u) return json_({ ok: false, reason: 'signin' });
     if (!u.active) return json_({ ok: false, reason: 'inactive' });
@@ -174,31 +175,49 @@ function me_(u) {
 }
 function touch_(u) { var sh = usersSheet_(); if (sh && u) sh.getRange(u.row, U.used).setValue(new Date()); }
 
-// ---------------- Google sign-in and sessions ----------------
-function login_(token) {
-  if (!CLIENT_ID) return { ok: false, reason: 'setup' };
-  if (!token) return { ok: false, reason: 'signin' };
-  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
-  if (res.getResponseCode() !== 200) return { ok: false, reason: 'signin' };
-  var t = JSON.parse(res.getContentText());
-  var good = t.aud === CLIENT_ID && String(t.email_verified) === 'true' && Number(t.exp) * 1000 > Date.now() &&
-    (t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com');
-  if (!good || !t.email) return { ok: false, reason: 'signin' };
-  var email = mail_(t.email), sh = usersSheet_(), list = users_();
-  var u = list.filter(function (x) { return x.email === email; })[0];
-  if (!u && email === mail_(Session.getEffectiveUser().getEmail())) {   // sheet owner, first time
+// ---------------- Sign-in by mailed code, and sessions ----------------
+function findLogin_(raw) {   // the Users row for this Gmail; sheet owner's first time fills the first empty Admin row
+  var email = mail_(raw);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { reason: 'email' };
+  var list = users_(), u = list.filter(function (x) { return x.email === email; })[0];
+  if (!u && email === mail_(Session.getEffectiveUser().getEmail())) {
     u = list.filter(function (x) { return x.admin && !x.email; })[0];
-    if (u) { sh.getRange(u.row, U.email).setValue(email); u.email = email; }
+    if (u) { usersSheet_().getRange(u.row, U.email).setValue(email); u.email = email; }
   }
-  if (!u) return { ok: false, reason: 'not registered', email: email };
-  if (!u.active) return { ok: false, reason: 'inactive' };
-  var pic = url_(t.picture);
-  if (pic && !u.photo) { sh.getRange(u.row, U.photo).setValue(pic); u.photo = pic; }
-  if (!u.name && t.name) { sh.getRange(u.row, U.name).setValue(txt_(t.name)); u.name = txt_(t.name); }
-  var sid = Utilities.getUuid() + Utilities.getUuid();
+  if (!u) return { reason: 'not registered' };
+  if (!u.active) return { reason: 'inactive' };
+  return { u: u, email: email };
+}
+function sendCode_(raw) {
+  var f = findLogin_(raw);
+  if (!f.u) return { ok: false, reason: f.reason };
+  var cache = CacheService.getScriptCache(), key = 'otp' + hash_(f.email).slice(0, 40);
+  var old = JSON.parse(cache.get(key) || 'null');
+  if (old && Date.now() - old.at < 60000) return { ok: false, reason: 'wait' };   // one code a minute
+  var code = String(Math.floor(100000 + Math.random() * 900000));
+  cache.put(key, JSON.stringify({ h: hash_(f.email + '|' + code), n: 0, at: Date.now(), exp: Date.now() + CODE_MIN * 60000 }), CODE_MIN * 60);
+  MailApp.sendEmail({ to: f.email, subject: 'Sign-in code: ' + code,
+    body: 'Your sign-in code for the Control Duty / Gemba Walk page is ' + code + '.\n\nIt works for ' + CODE_MIN +
+      ' minutes. If you did not ask for it, ignore this mail.' });
+  return { ok: true };
+}
+function verify_(raw, code) {
+  var f = findLogin_(raw);
+  if (!f.u) return { ok: false, reason: f.reason };
+  var cache = CacheService.getScriptCache(), key = 'otp' + hash_(f.email).slice(0, 40);
+  var c = JSON.parse(cache.get(key) || 'null');
+  if (!c || c.exp < Date.now()) return { ok: false, reason: 'expired' };
+  if (hash_(f.email + '|' + String(code || '').replace(/\D/g, '')) !== c.h) {
+    c.n++;
+    if (c.n >= CODE_TRIES) { cache.remove(key); return { ok: false, reason: 'expired' }; }
+    cache.put(key, JSON.stringify(c), Math.max(1, Math.round((c.exp - Date.now()) / 1000)));
+    return { ok: false, reason: 'wrong', left: CODE_TRIES - c.n };
+  }
+  cache.remove(key);
+  var u = f.u, sid = Utilities.getUuid() + Utilities.getUuid();
   var keep = sessions_(u).slice(-2);
   keep.push(hash_(sid) + '|' + (Date.now() + SESSION_DAYS * 864e5));
-  sh.getRange(u.row, U.sess).setValue(keep.join(' '));
+  usersSheet_().getRange(u.row, U.sess).setValue(keep.join(' '));
   touch_(u);
   var out = me_(u); out.sid = sid; return out;
 }

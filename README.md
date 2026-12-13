@@ -34,31 +34,25 @@ One-time setup (sheet owner): open the sheet on a computer, Extensions > Apps Sc
 then put the web-app address in `logUrl`. Other tools (e.g. Prism on Telegram/Web) can post usage
 rows to the same address with the format at the top of `Code.gs`.
 
-### Google sign-in, units and Admin screen
-With `logUrl` and `googleClientId` set, each person signs in once per phone with **Sign in with Google**.
-The sheet's script asks Google to confirm the Gmail, then looks it up in the **Users** tab. No passwords,
-no IDs to type; the phone keeps a session for 60 days. Switching a person off signs out all their phones.
+### Sign-in, units and Admin screen
+With `logUrl` set, each person signs in on the page: type their Gmail, get a 6-digit code by mail
+(sent from the sheet owner's Gmail, good for 10 minutes, 5 tries), type the code. The phone stays signed
+in for 30 days. No passwords and no Google Cloud setup. Switching a person off signs out all their phones.
 
 - **Roles** can be more than one (e.g. Walker, Owner, Admin). Walker sends findings, Owner gets findings
   to close, Admin manages people and settings and sees all units.
 - **Business Unit**: people see and assign only to people of their own unit. The script checks this, not only
   the page. Admin sees and assigns across all units.
-- **Photo**: the Google profile photo is saved on first sign-in; until then a coloured circle with initials.
+- **Photo**: a coloured circle with initials; the Admin can paste a photo link for a person (More, in People).
 - **Admin screen** (Admin tab on the page): People (add by Gmail, unit, roles, on/off), Units, Areas
   (shared for a unit or all units), Categories (shared, and the default owner of each category in each unit).
   It writes the **Users** and **Gemba Settings** tabs; nothing is deleted, "off" only hides.
 - The sheet owner's first sign-in fills their Gmail into the first Admin row that has none, so the owner
   cannot be locked out.
 
-One-time Google setup: Google Cloud console > new project > Google Auth Platform (External, app name,
-support email) > Clients > Create client > Web application > Authorized JavaScript origins
-`https://ahsanul-haque-mfg.github.io` > copy the Client ID. Paste it at the top of `Code.gs`
-(`CLIENT_ID`) and in `config.js` (`googleClientId`). It is not a secret.
-Then Deploy > Manage deployments > Edit > Version: New version > Deploy (the web address stays the same)
-and allow the new permission (the script now asks Google to check sign-ins).
-
-Note: Google sign-in does not work inside some in-app browsers. Open the link in Chrome (WhatsApp on
-Android opens Chrome by itself).
+Update the script: Extensions > Apps Script, replace the code with `apps-script/Code.gs`, then
+Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy (the web address stays the
+same) and allow the new permission (the script now sends mail).
 
 ## Gemba finding IDs and categories
 Each finding gets a fixed ID such as `GW-261213-0931-01` (walk date, start time, number), shown in

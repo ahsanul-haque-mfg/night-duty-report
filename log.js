@@ -1,9 +1,9 @@
-/* Google sign-in, usage record and Gemba findings record (Google Sheet, Project Tracker).
+/* Sign-in by a code mailed to the person's Gmail, usage record and Gemba findings record (Google Sheet, Project Tracker).
    - Everything here runs only when config.js has a logUrl (the sheet's web-app address). Empty = off,
      and the page works exactly as before, with no sign-in screen.
-   - Sign-in: Google's own "Sign in with Google" button. The sheet's script checks with Google that the Gmail
-     is real, then looks it up in the "Users" tab (Admin adds people from the Users screen). The phone keeps a
-     session key for 60 days, so people sign in once. No passwords, no IDs to type.
+   - Sign-in: the person types their Gmail; if it is on the "Users" tab (Admin adds people from the Admin
+     screen) the sheet's script mails a 6-digit code to it. The right code gives the phone a session key for
+     30 days, so people sign in once a month. No passwords.
    - Checked again on every open while online: if the Admin switches a person off, the page asks them to
      sign in again and stops. No internet: the phone keeps working with what it already has.
    - Records never block or break the page: rows wait in a small queue on the phone and are sent
@@ -12,7 +12,7 @@
 (function () {
   "use strict";
   const CFG = window.APP_CONFIG || {};
-  const URL_ = CFG.logUrl || "", CID = CFG.googleClientId || "";
+  const URL_ = CFG.logUrl || "";
   const QKEY = "ndr-logq", UKEY = "ndr-user", MAX = 200;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -78,42 +78,53 @@
   }
   function showGate(msg) {
     $("gate").classList.remove("hidden");
-    $("gateMsg").textContent = msg || "";
-    if (!CID) $("gateMsg").textContent = "Sign-in is not set up yet (Google Client ID missing). Please tell the admin.";
-    else if (!navigator.onLine) $("gateMsg").textContent = "Internet is needed to sign in. Connect and try again.";
-    else gsi();
+    step(1);
+    $("gateMsg").textContent = msg || (navigator.onLine ? "" : "Internet is needed to sign in. Connect and try again.");
+    setTimeout(() => $("gEmail").focus(), 50);
   }
   const hideGate = () => $("gate").classList.add("hidden");
   function signedOut(msg) { try { localStorage.removeItem(UKEY); } catch (e) { /* */ } paintMe(); fillOwners(null); showGate(msg); }
 
-  let gsiLoading = false;
-  function gsi() {   // load Google's button once, then draw it
-    if (window.google && google.accounts && google.accounts.id) return drawBtn();
-    if (gsiLoading) return;
-    gsiLoading = true;
-    const s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
-    s.onload = drawBtn;
-    s.onerror = () => { gsiLoading = false; $("gateMsg").textContent = "Could not load Google sign-in. Check the internet and reopen the page."; };
-    document.head.appendChild(s);
+  function step(n) {   // 1 = type Gmail, 2 = type the code
+    $("gStep1").classList.toggle("hidden", n !== 1);
+    $("gStep2").classList.toggle("hidden", n !== 2);
+    if (n === 2) { $("gCode").value = ""; setTimeout(() => $("gCode").focus(), 50); }
   }
-  let gsiReady = false;
-  function drawBtn() {
-    if (!gsiReady) { google.accounts.id.initialize({ client_id: CID, callback: onGoogle, auto_select: false, cancel_on_tap_outside: true }); gsiReady = true; }
-    $("gateBtn").innerHTML = "";
-    google.accounts.id.renderButton($("gateBtn"), { theme: "filled_blue", size: "large", shape: "pill", text: "signin_with", width: 260 });
-  }
-  async function onGoogle(resp) {
-    $("gateMsg").textContent = "Checking...";
+  const why = (a) => a.reason === "not registered" ? "This Gmail is not on the list yet. Ask the admin to add you."
+    : a.reason === "inactive" ? "Your access is switched off. Please contact the admin."
+    : a.reason === "email" ? "Type a full Gmail address."
+    : a.reason === "wait" ? "A code was just sent. Wait one minute before asking again."
+    : a.reason === "expired" ? "That code has run out. Tap Send code again."
+    : a.reason === "wrong" ? `Wrong code. ${a.left} ${a.left === 1 ? "try" : "tries"} left.`
+    : "Could not sign in. Try again in a minute.";
+  let busy = false;
+  async function sendCode(ev) {
+    ev && ev.preventDefault();
+    if (busy) return;
+    const email = $("gEmail").value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("gateMsg").textContent = "Type a full Gmail address."; return; }
+    busy = true; $("gateMsg").textContent = "Sending code...";
     try {
-      const a = await get({ login: 1, token: resp.credential });
-      if (a.ok) { accept(a, a.sid); hideGate(); return; }
-      $("gateMsg").textContent =
-        a.reason === "not registered" ? `${a.email || "This Gmail"} is not on the list yet. Ask the admin to add you (Users screen).`
-        : a.reason === "inactive" ? "Your access is switched off. Please contact the admin."
-        : a.reason === "setup" ? "Sign-in is not set up on the sheet yet. Please tell the admin."
-        : "Could not sign in. Try again in a minute.";
+      const a = await get({ act: "code", email });
+      if (a.ok || a.reason === "wait") {
+        $("gSent").textContent = email; step(2);
+        $("gateMsg").textContent = a.ok ? "" : why(a);
+      } else $("gateMsg").textContent = why(a);
     } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
+    busy = false;
+  }
+  async function checkCode(ev) {
+    ev && ev.preventDefault();
+    if (busy) return;
+    const code = $("gCode").value.replace(/\D/g, "");
+    if (code.length !== 6) { $("gateMsg").textContent = "The code has 6 digits."; return; }
+    busy = true; $("gateMsg").textContent = "Checking...";
+    try {
+      const a = await get({ act: "verify", email: $("gSent").textContent, code });
+      if (a.ok) { $("gateMsg").textContent = ""; accept(a, a.sid); hideGate(); }
+      else { $("gateMsg").textContent = why(a); if (a.reason === "expired") step(1); }
+    } catch (e) { $("gateMsg").textContent = "Could not reach the server. Check the internet and try again."; }
+    busy = false;
   }
   async function recheck() { // background re-check on every open while online
     const u = me(); if (!URL_ || !u || !navigator.onLine) return;
@@ -130,11 +141,10 @@
       message: `Signed in as <b>${esc(u.name)}</b><br>${esc(u.email)}${u.bu ? "<br>Business Unit: " + esc(u.bu) : ""}<br>Role: ${esc((u.roles || [u.role]).join(", "))}` });
     if (!ok) return;
     withSid({ act: "logout" }).catch(() => {});
-    try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* */ }
     signedOut("");
   }
 
-  // ---------------- Avatars: Google photo, or a coloured circle with initials ----------------
+  // ---------------- Avatars: photo link set by the Admin, or a coloured circle with initials ----------------
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
   const hue = (s) => [...String(s || "")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   function avatar(p, cls = "") {
@@ -198,6 +208,10 @@
   function initGate() {
     if (!URL_ || !$("gate")) return;
     $("meChip") && $("meChip").addEventListener("click", signOut);
+    $("gStep1").addEventListener("submit", sendCode);
+    $("gStep2").addEventListener("submit", checkCode);
+    $("gBack").addEventListener("click", () => { $("gateMsg").textContent = ""; step(1); });
+    $("gCode").addEventListener("input", () => { if ($("gCode").value.replace(/\D/g, "").length === 6) checkCode(); });
     const u = me();
     if (!u) showGate(""); else { fillOwners(u); paintMe(); }
     recheck();

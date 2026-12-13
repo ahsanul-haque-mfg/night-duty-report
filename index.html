@@ -167,7 +167,10 @@
   #gate .box { background: #fff; border-radius: 14px; padding: 22px 18px; width: 100%; max-width: 360px; }
   #gate h2 { margin: 0 0 4px; font-size: 18px; color: var(--brand); }
   #gate p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
-  #gateBtn { display: flex; justify-content: center; min-height: 44px; }
+  #gate input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 12px; border: 1px solid #ccd; border-radius: 10px; margin-bottom: 10px; }
+  #gCode { letter-spacing: 6px; text-align: center; font-size: 22px; }
+  #gate .gbtn { width: 100%; min-height: 46px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 600; }
+  #gate .glink { width: 100%; margin-top: 8px; background: none; border: 0; color: var(--brand); font-size: 13px; text-decoration: underline; }
   #hdr { position: relative; }
   #meChip { position: absolute; top: 10px; right: 10px; background: none; border: 0; padding: 0; width: auto; }
   .av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: 32px;
@@ -218,8 +221,17 @@
 <div id="gate" class="hidden" role="dialog" aria-modal="true" aria-labelledby="gateT">
   <div class="box">
     <h2 id="gateT">Sign in</h2>
-    <p id="gateSub">Use your Gmail. Only once on this phone. Your admin must add your Gmail first.</p>
-    <div id="gateBtn"></div>
+    <form id="gStep1" autocomplete="on">
+      <p id="gateSub">Type your Gmail. We mail you a 6-digit code. Once a month on this phone.</p>
+      <input id="gEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@gmail.com" required>
+      <button class="gbtn" type="submit">Send code</button>
+    </form>
+    <form id="gStep2" class="hidden" autocomplete="off">
+      <p>Code sent to <b id="gSent"></b>. Check the inbox (and Spam).</p>
+      <input id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
+      <button class="gbtn" type="submit">Sign in</button>
+      <button id="gBack" class="glink" type="button">Use another Gmail / send again</button>
+    </form>
     <div id="gateMsg" aria-live="polite"></div>
   </div>
 </div>
@@ -625,13 +637,13 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=27"></script>
+<script src="config.js?v=28"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=27"></script>
-<script src="log.js?v=27"></script>
-<script src="app.js?v=27"></script>
-<script src="gemba.js?v=27"></script>
-<script src="owner.js?v=27"></script>
-<script src="users.js?v=27"></script>
+<script src="media.js?v=28"></script>
+<script src="log.js?v=28"></script>
+<script src="app.js?v=28"></script>
+<script src="gemba.js?v=28"></script>
+<script src="owner.js?v=28"></script>
+<script src="users.js?v=28"></script>
 </body>
 </html>
