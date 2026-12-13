@@ -228,6 +228,7 @@
     <input id="gw_walker" type="text" autocomplete="name" placeholder="e.g. Md. Rahim">
     <label>Area <span class="hint">(কোথায় গেম্বা করছেন, একটা চাপুন)</span></label>
     <div class="chips" id="gwAreas"></div>
+    <p id="gwAreaHint" class="muted sm hidden" style="margin:0 2px 6px">🔒 = basic area, always kept. ✎ rename, ✕ hide or delete. Saved on this phone only.</p>
     <div id="gwAreaAdd" class="qadd hidden">
       <label for="gwAreaIn">New area name</label>
       <input id="gwAreaIn" type="text" maxlength="60" autocomplete="off" placeholder="e.g. B-15 Mezzanine">
@@ -253,9 +254,12 @@
     <div style="height:8px"></div>
     <button type="button" id="gwNew" class="btn-danger btn-block">Start New Walk</button>
     <div class="status" id="gwStatus"></div>
+    <div style="height:8px"></div>
+    <button type="button" id="gwAbout" class="btn-secondary btn-block">ℹ About &amp; Suggestions</button>
   </section>
   <input id="gwCam" type="file" accept="image/*" capture="environment" class="hidden">
   <input id="gwGal" type="file" accept="image/*" multiple class="hidden">
+  <div class="credit-foot hidden" id="gwCredit"></div>
 </main>
 
 <div class="bottom hidden" id="gwBottom">
@@ -421,9 +425,9 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=19"></script>
+<script src="config.js?v=20"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="app.js?v=19"></script>
-<script src="gemba.js?v=19"></script>
+<script src="app.js?v=20"></script>
+<script src="gemba.js?v=20"></script>
 </body>
 </html>

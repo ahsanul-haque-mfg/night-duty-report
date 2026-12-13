@@ -53,7 +53,9 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* blocked */ } }
   };
-  const own = Object.assign({ areas: [] }, ls.get("gw-custom", {})); // areas the user added on this phone
+  // areas the user added on this phone, and built-in areas the user hid
+  const own = Object.assign({ areas: [], hidden: [] }, ls.get("gw-custom", {}));
+  if (!Array.isArray(own.hidden)) own.hidden = [];
   const saveOwn = () => ls.set("gw-custom", own);
 
   // ---------------- State ----------------
@@ -81,29 +83,84 @@
   }
 
   // ---------------- Walk details: name + area chips ----------------
-  const areas = () => [...G.areas, ...own.areas];
+  // Fixed areas (config fixedAreas) can never be removed. Listed areas (config areas) can be hidden
+  // and shown again. Areas the user added can be renamed or deleted. All stays on this phone.
+  const FIXED = G.fixedAreas || [];
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const areas = () => [...FIXED, ...G.areas.filter((a) => !own.hidden.includes(a)), ...own.areas];
+  let managing = false, renaming = null;
   function renderAreas() {
     const list = areas(); if (gw.area && !list.includes(gw.area)) list.push(gw.area);
+    if (managing) {
+      $("gwAreas").innerHTML = list.map((a) => {
+        let btns = "🔒";
+        if (own.areas.includes(a)) btns = `<button type="button" class="chip-x" data-ren="${esc(a)}" title="Rename">✎</button>` +
+          `<button type="button" class="chip-x" data-del="${esc(a)}" title="Delete">✕</button>`;
+        else if (G.areas.includes(a)) btns = `<button type="button" class="chip-x" data-ren="${esc(a)}" title="Rename">✎</button>` +
+          `<button type="button" class="chip-x" data-hide="${esc(a)}" title="Hide">✕</button>`;
+        return `<span class="chip${own.areas.includes(a) ? " own" : ""}">${esc(a)} ${btns}</span>`;
+      }).join("") +
+        (own.hidden.length ? `<button type="button" class="chip add" id="gwAreaShow">↺ Show hidden (${own.hidden.length})</button>` : "") +
+        '<button type="button" class="chip add" id="gwAreaDone">✓ Done</button>';
+      $("gwAreaHint").classList.remove("hidden");
+      return;
+    }
+    $("gwAreaHint").classList.add("hidden");
     $("gwAreas").innerHTML = list.map((a) =>
       `<button type="button" class="pick" data-area="${esc(a)}" aria-pressed="${a === gw.area}">${esc(a)}</button>`).join("") +
-      '<button type="button" class="chip add" id="gwAreaNew">+ New area</button>';
+      '<button type="button" class="chip add" id="gwAreaNew">+ New area</button>' +
+      '<button type="button" class="chip add" id="gwAreaMng">⚙ Manage areas</button>';
   }
-  $("gwAreas").addEventListener("click", (e) => {
-    if (e.target.id === "gwAreaNew") { $("gwAreaAdd").classList.remove("hidden"); $("gwAreaIn").focus(); return; }
-    const b = e.target.closest("[data-area]"); if (!b) return;
-    gw.area = b.dataset.area; renderAreas(); save(true);
+  function openAdd(name) {
+    renaming = name || null;
+    $("gwAreaIn").value = name || ""; $("gwAreaOk").textContent = name ? "Save" : "Add";
+    $("gwAreaAdd").classList.remove("hidden"); $("gwAreaIn").focus();
+  }
+  $("gwAreas").addEventListener("click", async (e) => {
+    const el = e.target.closest("button"); if (!el) return;
+    if (el.id === "gwAreaNew") return openAdd();
+    if (el.id === "gwAreaMng") { managing = true; return renderAreas(); }
+    if (el.id === "gwAreaDone") { managing = false; $("gwAreaAdd").classList.add("hidden"); return renderAreas(); }
+    if (el.id === "gwAreaShow") { own.hidden = []; saveOwn(); renderAreas(); return toast("Hidden areas are shown again"); }
+    if (el.dataset.ren) return openAdd(el.dataset.ren);
+    if (el.dataset.hide) { own.hidden.push(el.dataset.hide); saveOwn(); renderAreas(); return toast("Area hidden. Tap Show hidden to bring it back."); }
+    if (el.dataset.del) {
+      const a = el.dataset.del;
+      if (!(await ask({ title: "Delete area?", message: `Delete <b>${esc(a)}</b> from this phone?`, ok: "Delete", danger: true }))) return;
+      own.areas = own.areas.filter((x) => x !== a); saveOwn(); renderAreas(); return toast("Area deleted");
+    }
+    if (el.dataset.area) { gw.area = el.dataset.area; renderAreas(); save(true); }
   });
   function addArea() {
     const v = $("gwAreaIn").value.replace(/\s+/g, " ").trim().slice(0, 60);
     if (!v) return toast("Enter an area name.");
-    const hit = areas().find((a) => a.toLowerCase() === v.toLowerCase());
-    if (!hit) { own.areas.push(v); saveOwn(); }
-    gw.area = hit || v; $("gwAreaIn").value = ""; $("gwAreaAdd").classList.add("hidden");
-    renderAreas(); save(true); toast("Area added on this phone");
+    const hit = areas().find((a) => same(a, v) && a !== renaming);
+    if (renaming) {
+      if (hit) return toast("This area already exists.");
+      const old = renaming;
+      if (own.areas.includes(old)) own.areas[own.areas.indexOf(old)] = v;
+      else { own.hidden.push(old); own.areas.push(v); }   // a listed area: hide the old name, keep the new one
+      if (gw.area === old) { gw.area = v; save(true); }
+      saveOwn(); toast("Area renamed");
+    } else {
+      const back = own.hidden.find((a) => same(a, v));     // typing a hidden area's name shows it again
+      if (back) own.hidden = own.hidden.filter((a) => a !== back);
+      else if (!hit) own.areas.push(v);
+      saveOwn(); gw.area = hit || back || v; save(true); toast("Area added on this phone");
+    }
+    renaming = null; $("gwAreaIn").value = ""; $("gwAreaAdd").classList.add("hidden"); renderAreas();
   }
   $("gwAreaOk").addEventListener("click", addArea);
   $("gwAreaIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addArea(); } });
-  $("gwAreaNo").addEventListener("click", () => $("gwAreaAdd").classList.add("hidden"));
+  $("gwAreaNo").addEventListener("click", () => { renaming = null; $("gwAreaAdd").classList.add("hidden"); });
+
+  // ---------------- About (same developer card as Control Duty) ----------------
+  $("gwAbout").addEventListener("click", () => $("aboutBtn").click());
+  if (!$("creditFoot").classList.contains("hidden")) {
+    $("gwCredit").innerHTML = $("creditFoot").innerHTML; $("gwCredit").classList.remove("hidden");
+    $("gwCredit").addEventListener("click", () => $("creditFoot").click());
+  }
+
   for (const k of ["walker", "zone"]) $("gw_" + k).addEventListener("input", () => { gw[k] = $("gw_" + k).value; save(); });
 
   // ---------------- Findings list (grouped by category) ----------------

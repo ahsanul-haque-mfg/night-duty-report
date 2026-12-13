@@ -53,12 +53,15 @@ window.APP_CONFIG = {
 // =====================================================================
 window.APP_CONFIG.gemba = {
   reportTitle: "Gemba Walk Report",
+  // Basic areas: always shown, users cannot hide or delete them.
+  fixedAreas: ["IMM Floor", "Assembly Floor", "Store / Warehouse", "Utility", "Office / Common Area"],
+  // Starting list: users can hide or rename these on their phone (and show hidden ones again).
   areas: [
     "B-15 IMM (Ground Floor)", "B-15 Assembly Floor", "B-15 WIP Store",
     "B-17 IMM", "B-05 IMM / Ground Floor", "B-05 Assembly Floor", "Platinum Assembly",
     "ABS Plating Plant", "CNC Machining", "Brass Die Casting", "Polishing & Finishing",
     "Tool Room / Mould Maintenance", "Metal Shed", "Raw Material Store", "FG Warehouse",
-    "Utility (Compressor, Chiller, Generator, Substation)", "ETP / Waste Area", "Office / Common Area"
+    "Utility (Compressor, Chiller, Generator, Substation)", "ETP / Waste Area"
   ],
   // Categories shown as chips when adding a finding ("Other" is added automatically).
   categories: ["Safety", "Quality", "5S & Housekeeping", "Machine & Equipment", "Material & WIP",
