@@ -11,7 +11,7 @@ window.APP_CONFIG = {
   // Google Sheet record (Project Tracker > Usage Log and Gemba Findings tabs).
   // Paste the web-app address of the sheet's script here. "" = off (the page works the same, no sign-in screen).
   // When set, people sign in with their User ID and PIN, which must be on the sheet's "Users" tab.
-  logUrl: "https://script.google.com/macros/s/AKfycbw4olj2h15DCxsLonFLpRUmoA3ds-MIWyBb4-aS_O_cfFinRIJ3EuhyPl8cd6bm94BD/exec",
+  logUrl: "https://script.google.com/macros/s/AKfycbyxywLyL3q4ZY8aXFN1YQIhryXF3b7oNcPJgKH1ulyEU_McuTLrlZrl7rrxmPD2wU_NAQ/exec",
 
   // Photos placed side by side in one Excel row. Extra photos go to the next row.
   photosPerRow: 2,
