@@ -10,11 +10,14 @@
      "Gemba Findings"  header in row 4, data from row 5   (one row per finding; same ID = same row)
      "Gemba Settings"  header in row 2, data from row 3   (Units, shared Areas and Categories, default owners)
 
-   Roles: one person can have several (Roles column, e.g. "Walker, Owner, Admin").
+   Users tab, made for typing by hand: A User ID (your own staff ID) | B Name | C Business Unit (list) |
+     D Walker | E Owner | F Admin | G Active (tick boxes) | then Area, Company, Email and the hidden columns.
+   Roles: tick any mix of Walker / Owner / Admin. No tick = Walker. Only rows with Active ticked can sign in.
      Walker = sends findings; Owner = gets findings to close; Admin = manages people and settings, sees all.
 
-   How sign-in works: the person types their User ID (e.g. SH-7316) and PIN (4 to 8 digits). The Admin sets a
-   starting PIN in the Admin screen; the person must choose their own PIN at first sign-in. 5 wrong PINs lock
+   How sign-in works: the person types their User ID and PIN (4 to 8 digits). Someone with no PIN yet signs in
+   with the common starting PIN written in cell C1 of the Users tab, and must choose their own PIN right then
+   (the starting PIN is refused as their own). Admin "Reset PIN" puts a person back on the starting PIN. 5 wrong PINs lock
    that ID for 15 minutes. The right PIN gives the phone a session key (valid 30 days). PINs and keys are kept
    only as scrambled (salted) copies in hidden columns N and O, never as plain text.
    Very first start: while no Admin has a PIN yet, an Admin row with an empty PIN may choose its PIN at its
@@ -39,9 +42,14 @@ var USERS_FIRST_ROW = 3, FINDINGS_FIRST_ROW = 5, SESSION_DAYS = 30, PIN_TRIES = 
 var DONE = { 'Closed': 1, 'No action': 1 };
 var ROLE_LIST = ['Walker', 'Owner', 'Admin'];
 var SET_TYPES = { 'Unit': 1, 'Area': 1, 'Category': 1 };
-// Users columns (1 = A)
-var U = { id: 1, email: 2, name: 3, company: 4, bu: 5, area: 6, role: 7, cats: 8, active: 9, send: 10,
-  photo: 11, added: 12, used: 13, sess: 14, pin: 15 };
+// Users columns (1 = A). The first seven are the ones typed by hand. An older sheet (Email in B, Roles text in G)
+// is moved to this layout by itself the first time this script runs (see layout_).
+var U = { id: 1, name: 2, bu: 3, walker: 4, owner: 5, admin: 6, active: 7, area: 8, company: 9, email: 10, cats: 11,
+  send: 12, photo: 13, added: 14, used: 15, sess: 16, pin: 17 };
+var U_HEAD = ['User ID', 'Name', 'Business Unit', 'Walker', 'Owner', 'Admin', 'Active', 'Area', 'Company', 'Email (optional)',
+  'Default for Categories', 'Send Findings', 'Photo', 'Added', 'Last Used', 'Session (do not edit)', 'PIN (scrambled, do not edit)'];
+var U_NOTE = 'Add people here: User ID (staff ID), Name, Business Unit, tick roles (Walker / Owner / Admin, any mix) and Active. ' +
+  'New people sign in with the starting PIN in C1 and must choose their own PIN. Only Active rows can sign in. Do not edit the last two columns.';
 // Gemba Findings: column T (20) keeps the walker's Business Unit
 var F_BU = 20;
 
@@ -116,7 +124,7 @@ function room_(sh, lastRowNeeded) {
 }
 function txt_(v) { return String(v == null ? '' : v).slice(0, 500); }
 function when_(v) { var d = new Date(v); return isNaN(d) ? new Date() : d; }
-function yes_(v) { return String(v).trim().toLowerCase() === 'yes'; }
+function yes_(v) { v = String(v).trim().toLowerCase(); return v === 'yes' || v === 'true'; }   // Yes or a ticked box
 function key_(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
 function mail_(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
 // Profile photo: a web link, or a small square picture made on the phone (about 5 KB of text). Anything else = none.
@@ -128,10 +136,13 @@ function usersSheet_() { return SpreadsheetApp.getActive().getSheetByName(USERS_
 function users_() {
   if (MEMO.users) return MEMO.users;
   var sh = usersSheet_();
-  if (!sh || sh.getLastRow() < USERS_FIRST_ROW) return [];
-  return MEMO.users = sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.pin).getValues()
+  if (!sh) return [];
+  layout_(sh);
+  if (sh.getLastRow() < USERS_FIRST_ROW) return MEMO.users = [];
+  var list = sh.getRange(USERS_FIRST_ROW, 1, sh.getLastRow() - USERS_FIRST_ROW + 1, U.pin).getValues()
     .map(function (r, i) {
-      var rs = roles_(r[U.role - 1]);
+      var rs = ROLE_LIST.filter(function (x) { return yes_(r[U[x.toLowerCase()] - 1]); });
+      if (!rs.length) rs = ['Walker'];
       return { row: USERS_FIRST_ROW + i, id: key_(r[U.id - 1]), email: mail_(r[U.email - 1]), name: txt_(r[U.name - 1]),
         company: txt_(r[U.company - 1]).trim(), bu: txt_(r[U.bu - 1]).trim(), area: txt_(r[U.area - 1]),
         roles: rs, role: rs[rs.length - 1], admin: rs.indexOf('Admin') >= 0, owner: rs.indexOf('Owner') >= 0,
@@ -141,6 +152,46 @@ function users_() {
         used: r[U.used - 1], sess: String(r[U.sess - 1] || ''), pin: String(r[U.pin - 1] || '') };
     })
     .filter(function (u) { return u.id; });
+  // A row typed by hand with no Company belongs to the Admin's company.
+  var home = (list.filter(function (u) { return u.admin && u.company; })[0] || {}).company || '';
+  list.forEach(function (u) { if (!u.company) u.company = home; });
+  return MEMO.users = list;
+}
+// Common starting PIN for people who have no PIN yet: the digits in Users!C1 (empty = none).
+function startPin_() {
+  var v = String(usersSheet_().getRange(1, 3).getDisplayValue() || '').replace(/\D/g, '');
+  return okPin_(v) ? v : '';
+}
+// Users tab layout: move an old sheet (Email in B, Roles text in G) to the hand-entry layout, once.
+function layout_(sh) {
+  if (MEMO.laidOut) return; MEMO.laidOut = true;
+  var head = sh.getRange(USERS_FIRST_ROW - 1, 1, 1, 7).getValues()[0];
+  if (String(head[6]).trim() !== 'Roles') return;
+  var lock = LockService.getDocumentLock(); lock.waitLock(20000);   // not the script lock: doPost may hold that
+  try {
+    if (String(sh.getRange(USERS_FIRST_ROW - 1, 7).getValue()).trim() !== 'Roles') return;
+    var n = Math.max(0, sh.getLastRow() - USERS_FIRST_ROW + 1);
+    var old = n ? sh.getRange(USERS_FIRST_ROW, 1, n, 15).getValues() : [];
+    var rows = old.map(function (r) {   // old: id,email,name,company,bu,area,roles,cats,active,send,photo,added,used,sess,pin
+      var t = String(r[6] || '').toLowerCase(), any = /walker|owner|admin/.test(t);
+      return [r[0], r[2], r[4], !any || t.indexOf('walker') >= 0, t.indexOf('owner') >= 0, t.indexOf('admin') >= 0, yes_(r[8]),
+        r[5], r[3], r[1], r[7], r[9], r[10], r[11], r[12], r[13], r[14]];
+    });
+    // one write over all 17 columns (wider than the old 15), so nothing is lost if a later step fails
+    sh.getRange(USERS_FIRST_ROW - 1, 1, n + 1, 17).setValues([U_HEAD].concat(rows));
+    sh.getRange(USERS_FIRST_ROW - 1, 1, 1, 17).setFontWeight('bold');
+    sh.getRange(1, 4).setValue(U_NOTE);
+    tidyUsers_(sh);
+  } finally { lock.releaseLock(); }
+}
+// Tick boxes for Walker / Owner / Admin / Active and a Business Unit list, for 500 rows below the header.
+function tidyUsers_(sh) {
+  sh = sh || usersSheet_();
+  var n = Math.max(500, sh.getLastRow());
+  sh.getRange(USERS_FIRST_ROW, U.walker, n, 4).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+  var units = settings_().filter(function (s) { return s.type === 'Unit' && s.active; }).map(function (s) { return s.name; });
+  var bu = sh.getRange(USERS_FIRST_ROW, U.bu, n, 1);
+  if (units.length) bu.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(units, true).setAllowInvalid(true).build());
 }
 function findUser_(id) {
   var k = key_(id); if (!k) return null;
@@ -149,11 +200,6 @@ function findUser_(id) {
 // Can "a" see / assign to "b"? Same company, and same Business Unit unless "a" is an Admin.
 function scope_(a, b) { return a.company === b.company && (a.admin || a.bu === b.bu); }
 // "Owner, admin" -> ['Owner', 'Admin'] (fixed order). Empty = Walker.
-function roles_(v) {
-  var t = String(v || '').toLowerCase();
-  var out = ROLE_LIST.filter(function (r) { return t.indexOf(r.toLowerCase()) >= 0; });
-  return out.length ? out : ['Walker'];
-}
 function person_(u) { return { id: u.id, name: u.name, roles: u.roles, bu: u.bu, area: u.area, photo: u.photo }; }
 function people_(u) {
   return users_().filter(function (p) { return p.active && p.name && scope_(u, p); }).map(person_);
@@ -191,7 +237,6 @@ function pinHash_(salt, id, pin) { var h = salt + '|' + id + '|' + pin; for (var
 function setPin_(u, pin, mustChange) {
   var salt = Utilities.getUuid().replace(/-/g, '');
   var sh = usersSheet_();
-  if (!String(sh.getRange(USERS_FIRST_ROW - 1, U.pin).getValue())) sh.getRange(USERS_FIRST_ROW - 1, U.pin).setValue('PIN (scrambled, do not edit)');
   sh.getRange(u.row, U.pin).setValue(salt + ':' + pinHash_(salt, u.id, pin) + ':' + (mustChange ? 1 : 0));
 }
 function pinOk_(u, pin) { var p = u.pin.split(':'); return p.length >= 2 && pinHash_(p[0], u.id, String(pin || '')) === p[1]; }
@@ -201,16 +246,18 @@ function login_(id, pin, newpin) {
   var cache = CacheService.getScriptCache(), key = 'pin' + u.id, n = Number(cache.get(key) || 0);
   if (n >= PIN_TRIES) return { ok: false, reason: 'locked' };
   var first = !u.pin && u.admin && !users_().some(function (x) { return x.admin && x.pin; });   // very first start
-  if (!u.pin && !first) return { ok: false, reason: 'nopin' };
-  if (!first && !pinOk_(u, pin)) {
+  var start = !u.pin && !first ? startPin_() : '';   // no PIN yet: the common starting PIN
+  if (!u.pin && !first && !start) return { ok: false, reason: 'nopin' };
+  if (!first && !(start ? String(pin || '') === start : pinOk_(u, pin))) {
     cache.put(key, String(n + 1), LOCK_MIN * 60);
     return n + 1 >= PIN_TRIES ? { ok: false, reason: 'locked' } : { ok: false, reason: 'wrong', left: PIN_TRIES - n - 1 };
   }
   if (!u.active) return { ok: false, reason: 'inactive' };
-  if (first || u.pin.split(':')[2] === '1') {   // must choose own PIN now
+  if (first || start || u.pin.split(':')[2] === '1') {   // must choose own PIN now
     if (!newpin) return { ok: false, reason: 'newpin' };
     if (!okPin_(newpin)) return { ok: false, reason: 'pinform' };
     if (!first && String(newpin) === String(pin)) return { ok: false, reason: 'samepin' };
+    if (startPin_() && String(newpin) === startPin_()) return { ok: false, reason: 'samepin' };
     setPin_(u, newpin, false);
   }
   cache.remove(key);
@@ -227,6 +274,7 @@ function changePin_(u, pin, newpin) {
   if (!pinOk_(u, pin)) { cache.put(key, String(n + 1), LOCK_MIN * 60); return { ok: false, reason: 'wrong', left: PIN_TRIES - n - 1 }; }
   if (!okPin_(newpin)) return { ok: false, reason: 'pinform' };
   if (String(newpin) === String(pin)) return { ok: false, reason: 'samepin' };
+  if (startPin_() && String(newpin) === startPin_()) return { ok: false, reason: 'samepin' };
   setPin_(u, newpin, false);
   cache.remove(key);
   return { ok: true };
@@ -258,8 +306,9 @@ function userList_(admin) {
       used: u.used instanceof Date ? u.used.toISOString() : '', hasPin: !!u.pin };
   });
 }
-// d: {id (empty = new), email (optional), name, bu, area, roles: ['Walker','Owner','Admin'], cats, active, photo,
-//     pin (starting PIN: needed for a new user; for an existing user it resets the PIN and signs out their phones)}
+// d: {id (empty = new), newId (the staff ID for a new person; empty = made up), name, bu, area, roles, cats, active,
+//     photo, email (optional), reset (true = back to the starting PIN, signs out their phones)}
+// New people get no PIN: they sign in with the starting PIN in Users!C1 and choose their own.
 function saveUser_(admin, d) {
   var sh = usersSheet_(), list = users_();
   var email = mail_(d.email), name = txt_(d.name).trim().slice(0, 80);
@@ -270,30 +319,33 @@ function saveUser_(admin, d) {
   var u = d.id ? list.filter(function (x) { return x.id === key_(d.id); })[0] : null;
   if (d.id && !u) return { ok: false, reason: 'User not found.' };
   if (email && list.some(function (x) { return x.email === email && (!u || x.id !== u.id); })) return { ok: false, reason: 'This email is already on the list.' };
-  var pin = String(d.pin || '').trim();
-  if (pin && !okPin_(pin)) return { ok: false, reason: 'PIN must be 4 to 8 digits.' };
-  if (!u && !pin) return { ok: false, reason: 'Give a starting PIN.' };
-  var active = d.active !== false, send = rs.indexOf('Walker') >= 0;
+  var active = d.active !== false, send = rs.indexOf('Walker') >= 0, reset = !!d.reset && !!u;
   if (u && u.id === admin.id && (rs.indexOf('Admin') < 0 || !active)) return { ok: false, reason: 'You cannot remove your own Admin access.' };
-  var vals = [email, name, admin.company, txt_(d.bu).trim().slice(0, 60), txt_(d.area).slice(0, 80), rs.join(', '),
-    txt_(d.cats).slice(0, 200), active ? 'Yes' : 'No', send ? 'Yes' : 'No'];
+  if (reset && u.id === admin.id) return { ok: false, reason: 'Change your own PIN from your name at the top.' };
+  var first = [name, txt_(d.bu).trim().slice(0, 60), rs.indexOf('Walker') >= 0, rs.indexOf('Owner') >= 0, rs.indexOf('Admin') >= 0,
+    active, txt_(d.area).slice(0, 80), (u && u.company) || admin.company, email, txt_(d.cats).slice(0, 200), send ? 'Yes' : 'No'];
+  var id;
   if (u) {
-    sh.getRange(u.row, U.email, 1, vals.length).setValues([vals]);
+    id = u.id;
+    sh.getRange(u.row, U.name, 1, first.length).setValues([first]);
     if (d.photo !== undefined) sh.getRange(u.row, U.photo).setValue(pic_(d.photo));
-    if (!active || pin) sh.getRange(u.row, U.sess).setValue('');   // switched off or PIN reset: sign out every phone
-    if (pin) setPin_(u, pin, u.id !== admin.id);
+    if (!active || reset) sh.getRange(u.row, U.sess).setValue('');   // switched off or PIN reset: sign out every phone
+    if (reset) sh.getRange(u.row, U.pin).setValue('');               // back to the starting PIN
   } else {
     var taken = {}; list.forEach(function (x) { taken[x.id] = 1; });
-    var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-', id;
-    do { id = pre + (1000 + Math.floor(Math.random() * 9000)); } while (taken[id]);
+    id = key_(d.newId).replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+    if (id && taken[id]) return { ok: false, reason: 'This User ID is already on the list.' };
+    if (!id) {
+      var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-';
+      do { id = pre + (1000 + Math.floor(Math.random() * 9000)); } while (taken[id]);
+    }
     var row = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW);
     room_(sh, row);
-    sh.getRange(row, U.id, 1, vals.length + 1).setValues([[id].concat(vals)]);
+    sh.getRange(row, U.id, 1, first.length + 1).setValues([[id].concat(first)]);
     sh.getRange(row, U.photo, 1, 2).setValues([[pic_(d.photo), new Date()]]);
-    setPin_({ row: row, id: id }, pin, true);
   }
   MEMO = {};
-  return { ok: true, id: u ? u.id : id, users: userList_(admin) };
+  return { ok: true, id: id, users: userList_(admin) };
 }
 // ---------------- Admin: Gemba Settings (Units, Areas, Categories) ----------------
 // Gemba Settings: Type | Business Unit | Name | Default Owner ID | Active | Changed
@@ -324,6 +376,7 @@ function saveSetting_(admin, d) {
   if (row) sh.getRange(row.row, 1, 1, 6).setValues(vals);
   else { var r = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW); room_(sh, r); sh.getRange(r, 1, 1, 6).setValues(vals); }
   MEMO = {};
+  if (type === 'Unit') try { tidyUsers_(); } catch (e) {}   // refresh the Business Unit list in the Users tab
   return { ok: true, rows: settings_() };
 }
 

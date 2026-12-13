@@ -201,6 +201,7 @@
   .ad-row .pp-btn .av { width: 26px; height: 26px; font-size: 10px; }
   .av.sm { width: 22px; height: 22px; font-size: 9px; }
   .own-tag { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+  .new-tag { color: #b45309; font-weight: 600; }
   #adSeg button { font-size: 13px; padding: 8px 2px; }
   .ck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; } .ck input { width: auto; }
   .of-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
@@ -403,6 +404,10 @@
   <div class="d-head" id="uTitle">Add user</div>
   <div class="d-body">
     <p class="muted sm" id="u_idLine"></p>
+    <div id="u_newIdRow">
+      <label for="u_newId">User ID <span class="hint">(their staff ID, e.g. SH-1487)</span></label>
+      <input id="u_newId" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="e.g. SH-1487">
+    </div>
     <label for="u_name">Name</label>
     <input id="u_name" type="text" autocomplete="off" placeholder="e.g. Md. Karim">
     <label for="u_bu">Business Unit <span class="hint">(people see and assign only inside their unit)</span></label>
@@ -418,8 +423,8 @@
       <button type="button" data-role="Admin" aria-pressed="false">Admin</button>
     </div>
     <p class="muted sm">Walker: sends findings. Owner: gets findings to close. Admin: manages people and settings, sees all units.</p>
-    <label for="u_pin" id="u_pinLbl">Starting PIN <span class="hint">(4 to 8 digits; they change it at first sign-in)</span></label>
-    <input id="u_pin" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="e.g. 4821">
+    <p class="muted sm" id="u_pinNote">They sign in with the common starting PIN and choose their own PIN at first sign-in.</p>
+    <label class="ck" id="u_resetRow"><input id="u_reset" type="checkbox"> Reset PIN <span class="hint">(back to the starting PIN; signs out their phones)</span></label>
     <details class="more">
       <summary>More (optional)</summary>
       <label for="u_area">Area</label>
@@ -650,14 +655,14 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=35"></script>
+<script src="config.js?v=36"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="media.js?v=35"></script>
-<script src="log.js?v=35"></script>
-<script src="app.js?v=35"></script>
-<script src="markup.js?v=35"></script>
-<script src="gemba.js?v=35"></script>
-<script src="owner.js?v=35"></script>
-<script src="users.js?v=35"></script>
+<script src="media.js?v=36"></script>
+<script src="log.js?v=36"></script>
+<script src="app.js?v=36"></script>
+<script src="markup.js?v=36"></script>
+<script src="gemba.js?v=36"></script>
+<script src="owner.js?v=36"></script>
+<script src="users.js?v=36"></script>
 </body>
 </html>

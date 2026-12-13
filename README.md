@@ -36,9 +36,13 @@ rows to the same address with the format at the top of `Code.gs`.
 
 ### Sign-in, units and Admin screen
 With `logUrl` set, each person signs in on the page with their **User ID and PIN** (4 to 8 digits).
-The Admin adds people in the Admin screen and gives a starting PIN; the person chooses their own PIN at
-first sign-in and can change it any time (tap their name chip). 5 wrong PINs lock the ID for 15 minutes;
-the Admin can reset a PIN. PINs are kept only scrambled (salted) in hidden column O. The phone stays
+People are added by typing rows in the **Users** tab (User ID = staff ID, Name, Business Unit, tick boxes
+Walker / Owner / Admin / Active) or in the Admin screen. Anyone with no PIN yet signs in with the common
+**starting PIN** written in cell C1 of the Users tab and must choose their own PIN right then (the starting
+PIN is refused as their own). They can change it any time (tap their name chip). 5 wrong PINs lock the ID
+for 15 minutes; Admin "Reset PIN" puts a person back on the starting PIN. Only rows with Active ticked can
+sign in. PINs are kept only scrambled (salted) in hidden column Q. An older Users tab (Email in B, Roles
+text in G) is moved to this layout by the script itself on its first run. The phone stays
 signed in for 30 days. Switching a person off, or resetting their PIN, signs out all their phones.
 Email is optional.
 
@@ -47,7 +51,7 @@ Email is optional.
 - **Business Unit**: people see and assign only to people of their own unit. The script checks this, not only
   the page. Admin sees and assigns across all units.
 - **Photo**: a coloured circle with initials; the Admin can paste a photo link for a person (More, in People).
-- **Admin screen** (Admin tab on the page): People (add with name, unit, roles, starting PIN, on/off), Units, Areas
+- **Admin screen** (Admin tab on the page): People (add with staff ID, name, unit, roles, on/off, Reset PIN; "Not yet signed in" mark), Units, Areas
   (shared for a unit or all units), Categories (shared, and the default owner of each category in each unit).
   It writes the **Users** and **Gemba Settings** tabs; nothing is deleted, "off" only hides.
 - Very first start: while no Admin has a PIN yet, an Admin row signs in with its User ID and chooses its PIN
@@ -79,4 +83,4 @@ Copying, modifying, rebranding or selling the code is not permitted without writ
 - The sheet keeps text plus one small copy (about 20 KB) of each finding's first photo, so the owner sees
   the problem. Full photos, videos and after photos stay on the phone and go into WhatsApp.
 
-সহজ কথায়: সবাই নিজের User ID আর PIN দিয়ে মাসে একবার ঢোকে। Admin পেজ থেকেই লোক যোগ করে, শুরুর PIN দেয়, কে কোন ইউনিটে আর কী কাজ (Walker/Owner/Admin, একসাথে একাধিকও) ঠিক করে দেয়। যে ঘুরে দেখে সে সমস্যা লেখে আর নিজের ইউনিটের কাকে কাজটা দেবে ছবি দেখে বেছে দেয়। যার কাজ সে শুধু নিজেরগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। অন্য ইউনিটের কাউকে কাজ দেওয়া যায় না, শুধু Admin পারে। শিটে সব হিসাব জমা থাকে।
+সহজ কথায়: সবাই নিজের User ID আর PIN দিয়ে মাসে একবার ঢোকে। Admin গুগল শিটের Users ট্যাবে স্টাফ আইডি আর নাম লিখে টিক দিয়ে দেয় (বা পেজ থেকেই যোগ করে); সবাই প্রথমবার কমন শুরুর PIN দিয়ে ঢুকে নিজের PIN বানায়, কে কোন ইউনিটে আর কী কাজ (Walker/Owner/Admin, একসাথে একাধিকও) ঠিক করে দেয়। যে ঘুরে দেখে সে সমস্যা লেখে আর নিজের ইউনিটের কাকে কাজটা দেবে ছবি দেখে বেছে দেয়। যার কাজ সে শুধু নিজেরগুলো দেখে, কী করল লেখে, ছবি তোলে, Closed চাপে, গ্রুপে শেয়ার করে। অন্য ইউনিটের কাউকে কাজ দেওয়া যায় না, শুধু Admin পারে। শিটে সব হিসাব জমা থাকে।

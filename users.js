@@ -82,7 +82,7 @@
           .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map((u) =>
           `<div class="us-row${u.active ? "" : " off"}">${L.avatar(u)}
             <div class="who" data-uedit="${esc(u.id)}"><b>${esc(u.name || "(no name)")}</b>
-              <small>${esc(u.roles.join(", "))} · ID ${esc(u.id)}${u.hasPin === false ? " · no PIN yet" : ""}</small></div>
+              <small>${esc(u.roles.join(", "))} · ID ${esc(u.id)}${u.hasPin === false ? ' · <span class="new-tag">Not yet signed in</span>' : ""}</small></div>
             ${sw(u.active, `data-uon="${esc(u.id)}"`)}</div>`).join("")).join("") || '<p class="muted sm">No one yet. Tap “+ Add person”.</p>';
     } else if (seg === "units") {
       h = units().map((s) => {
@@ -166,9 +166,11 @@
   function openUser(u) {
     editing = u;
     $("uTitle").textContent = u ? "Edit person" : "Add person";
-    $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : ""; $("u_pin").value = "";
-    $("u_idLine").textContent = u ? `User ID: ${u.id}` : "User ID is made when you save.";
-    $("u_pinLbl").firstChild.textContent = u ? "Reset PIN " : "Starting PIN ";
+    $("u_email").value = u ? u.email : ""; $("u_name").value = u ? u.name : ""; $("u_newId").value = ""; $("u_reset").checked = false;
+    $("u_idLine").textContent = u ? `User ID: ${u.id}` : "";
+    $("u_newIdRow").classList.toggle("hidden", !!u);
+    $("u_pinNote").classList.toggle("hidden", !!u);
+    $("u_resetRow").classList.toggle("hidden", !u || u.id === (L.user() || {}).id);
     const list = fillBu(u ? u.bu : ""); buPrev = $("u_bu").value; $("u_newBu").classList.add("hidden");
     if (!u && list.length === 1) $("u_bu").value = list[0];
     const rs = u ? u.roles : ["Walker"];
@@ -223,21 +225,23 @@
     const d = userData(editing || { cats: "" }, { id: editing ? editing.id : "", email: $("u_email").value.trim(), name: $("u_name").value.trim(),
       bu: $("u_bu").value, area: $("u_area").value.trim(), roles, active: $("u_active").checked, photo: $("u_photo").value.trim() === OWN && editing ? editing.photo : $("u_photo").value.trim() });
     if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ($("uErr").textContent = "Email looks wrong (or leave it empty).");
-    const pin = $("u_pin").value.trim();
-    if (!editing && !pin) return ($("uErr").textContent = "Give a starting PIN (4 to 8 digits).");
-    if (pin && !/^\d{4,8}$/.test(pin)) return ($("uErr").textContent = "PIN must be 4 to 8 digits.");
-    if (pin) d.pin = pin;
+    const newId = editing ? "" : $("u_newId").value.trim().toUpperCase(), reset = !!editing && $("u_reset").checked;
+    if (!editing && !newId) return ($("uErr").textContent = "Type their User ID (staff ID).");
+    if (!editing && !/^[A-Z0-9_-]{2,20}$/.test(newId)) return ($("uErr").textContent = "User ID: letters, numbers and - only.");
+    if (!editing && users.some((x) => x.id === newId)) return ($("uErr").textContent = "This User ID is already on the list.");
+    if (newId) d.newId = newId;
+    if (reset) d.reset = true;
     if (!d.name) return ($("uErr").textContent = "Type the name.");
     if (!roles.length) return ($("uErr").textContent = "Tick at least one role.");
     if (!d.bu && !roles.includes("Admin")) return ($("uErr").textContent = "Pick the Business Unit.");
     $("uSave").disabled = true;
-    const a = await save(L.saveUser, d, editing ? (pin ? "Saved ✓ New PIN set" : "Saved ✓") : `${d.name} added ✓`);
+    const a = await save(L.saveUser, d, editing ? (reset ? "Saved ✓ PIN back to the starting PIN" : "Saved ✓") : `${d.name} added ✓`);
     $("uSave").disabled = false;
     if (!a) return;
     $("uDialog").close();
-    if (pin && (!editing || editing.id !== (L.user() || {}).id)) {
-      window.NDR_UI.ask({ title: "Give this to " + esc(d.name), ok: "Done",
-        message: `User ID: <b>${esc(a.id)}</b><br>Starting PIN: <b>${esc(pin)}</b><br>They choose their own PIN at first sign-in.` });
+    if (!editing || reset) {
+      window.NDR_UI.ask({ title: "Tell " + esc(d.name), ok: "Done",
+        message: `User ID: <b>${esc(a.id || newId)}</b><br>First sign-in with the common starting PIN, then they choose their own PIN.` });
     }
   });
 
