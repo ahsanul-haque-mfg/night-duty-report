@@ -342,7 +342,7 @@ function saveUser_(admin, d) {
       var pre = (admin.company.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'GW') + '-';
       do { id = pre + (1000 + Math.floor(Math.random() * 9000)); } while (taken[id]);
     }
-    var row = Math.max(sh.getLastRow() + 1, USERS_FIRST_ROW);
+    var row = USERS_FIRST_ROW + list.reduce(function (m, x) { return Math.max(m, x.row - USERS_FIRST_ROW + 1); }, 0);   // under the last ID (empty tick boxes count as filled rows)
     room_(sh, row);
     sh.getRange(row, U.id).setNumberFormat('@');   // keep a phone number's leading 0
     sh.getRange(row, U.id, 1, first.length + 1).setValues([[id].concat(first)]);
