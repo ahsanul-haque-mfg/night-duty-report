@@ -875,6 +875,9 @@
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 
+  // shared helpers for gemba.js (Gemba Walk Report on the same page)
+  window.NDR_UI = { toast, ask, busy, compress, esc };
+
   // test hook (used only by automated tests)
   window.__ndr = { get state() { return state; }, set state(v) { state = v; fillHeader(); render(); }, buildWorkbook };
 })();

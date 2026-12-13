@@ -10,6 +10,7 @@ and generate a one-sheet Excel report (photos embedded) to share on WhatsApp.
 - Settings backup file (profile + building list) to move to a new phone.
 - Visible creator credit at the bottom of the app; tap for contact (call, WhatsApp).
 - Review screen before every send: check details, edit any finding, then confirm.
+- Second tab: Gemba Walk Report for any area (photo + category + short finding, time stamped, optional OK/Not OK), Excel grouped by category.
 - Photos are compressed to ~100 KB each so the Excel stays WhatsApp-friendly.
 
 ## Change buildings / floors

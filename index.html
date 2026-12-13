@@ -143,15 +143,36 @@
   .busy { position: fixed; inset: 0; background: rgba(255,255,255,.75); display: flex; align-items: center;
     justify-content: center; z-index: 30; font-weight: 600; color: var(--brand); }
 .copy{margin-top:12px;font-size:11px;color:#667085;text-align:center}
+  /* report switch + Gemba Walk */
+  .tabs { display: flex; gap: 6px; margin-top: 10px; }
+  .tabs button { flex: 1; max-width: 308px; background: rgba(255,255,255,.14); color: #fff; padding: 10px 8px; border-radius: 10px; }
+  .tabs button[aria-selected="true"] { background: #fff; color: var(--brand); }
+  @media (min-width: 640px) { .tabs { justify-content: center; } }
+  .pick { font-size: 14px; background: #fff; color: var(--muted); border: 1px solid var(--line); border-radius: 18px; padding: 9px 13px; font-weight: 600; }
+  .pick[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .cnt { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { background: #fff; color: var(--muted); border-radius: 0; padding: 10px 18px; font-size: 14px; min-width: 72px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg .tr-ok[aria-pressed="true"] { background: var(--ok); color: #fff; }
+  .seg .tr-ng[aria-pressed="true"] { background: var(--danger); color: #fff; }
+  .st { font-weight: 700; } .st-ok { color: var(--ok); } .st-ng { color: var(--danger); }
+  details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  details.more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--brand-2); padding: 6px 0; }
+  #xDialog .thumbs .t { width: 80px; height: 80px; }
 </style>
 </head>
 <body>
 <header id="hdr">
-  <h1>Control Duty Report</h1>
-  <div class="sub">Night surveillance · Safety · Security · Housekeeping</div>
+  <h1 id="hTitle">Control Duty Report</h1>
+  <div class="sub" id="hSub">Night surveillance · Safety · Security · Housekeeping</div>
+<nav class="tabs" id="tabs" role="tablist">
+  <button type="button" role="tab" data-view="duty" aria-selected="true">Control Duty</button>
+  <button type="button" role="tab" data-view="gemba" aria-selected="false">Gemba Walk</button>
+</nav>
 </header>
 
-<main>
+<main id="cdMain">
   <section class="card">
     <h2>1. Duty Details</h2>
     <label for="officer">Duty Officer Name <span class="hint">(your name)</span></label>
@@ -192,13 +213,90 @@
   <div class="credit-foot hidden" id="creditFoot"></div>
 </main>
 
-<div class="bottom">
+<div class="bottom" id="cdBottom">
   <div class="inner">
     <button id="dlBtn" class="btn-secondary">⬇ Excel</button>
     <button id="waBtn" class="btn-wa">WhatsApp</button>
     <button id="mailBtn" class="btn-mail">✉ Email</button>
   </div>
 </div>
+
+<main id="gwMain" class="hidden">
+  <section class="card">
+    <h2>1. Where</h2>
+    <label for="gw_walker">Walked By <span class="hint">(আপনার নাম)</span></label>
+    <input id="gw_walker" type="text" autocomplete="name" placeholder="e.g. Md. Rahim">
+    <label>Area <span class="hint">(কোথায় গেম্বা করছেন, একটা চাপুন)</span></label>
+    <div class="chips" id="gwAreas"></div>
+    <div id="gwAreaAdd" class="qadd hidden">
+      <label for="gwAreaIn">New area name</label>
+      <input id="gwAreaIn" type="text" maxlength="60" autocomplete="off" placeholder="e.g. B-15 Mezzanine">
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="btn-secondary" id="gwAreaNo">Cancel</button>
+        <button type="button" class="btn-primary" id="gwAreaOk">Add</button>
+      </div>
+    </div>
+    <label for="gw_zone">Line / Machine <span class="hint">(optional)</span></label>
+    <input id="gw_zone" type="text" placeholder="e.g. Line 3, IMM-12">
+  </section>
+
+  <section class="card">
+    <h2>2. Findings <span class="cnt" id="gwCount"></span></h2>
+    <p class="muted sm" style="margin:0 0 4px">ছবি তুলুন, ক্যাটাগরি চাপুন, এক লাইন লিখুন। সময় নিজে বসে যাবে।</p>
+    <div id="gwList"></div>
+    <button type="button" id="gwAddF" class="btn-primary btn-block" style="margin-top:10px">+ Add Finding</button>
+  </section>
+
+  <section class="card">
+    <h2>3. New Walk</h2>
+    <button type="button" id="gwRestore" class="btn-secondary btn-block hidden">↺ Restore previous walk</button>
+    <div style="height:8px"></div>
+    <button type="button" id="gwNew" class="btn-danger btn-block">Start New Walk</button>
+    <div class="status" id="gwStatus"></div>
+  </section>
+  <input id="gwCam" type="file" accept="image/*" capture="environment" class="hidden">
+  <input id="gwGal" type="file" accept="image/*" multiple class="hidden">
+</main>
+
+<div class="bottom hidden" id="gwBottom">
+  <div class="inner">
+    <button id="gwDl" class="btn-secondary">⬇ Excel</button>
+    <button id="gwWa" class="btn-wa">WhatsApp</button>
+    <button id="gwMail" class="btn-mail">✉ Email</button>
+  </div>
+</div>
+
+<dialog id="xDialog">
+  <div class="d-head" id="xTitle">Add Finding</div>
+  <div class="d-body">
+    <label>1. Photo</label>
+    <div class="photo-btns"><button type="button" class="btn-secondary" id="xCam">📷 Camera</button>
+      <button type="button" class="btn-secondary" id="xGal">🖼 Gallery</button></div>
+    <div class="thumbs" id="xThumbs"></div>
+    <label>2. Category</label>
+    <div class="chips" id="xCats"></div>
+    <label for="x_text">3. Finding <span class="hint">(এক লাইনই যথেষ্ট)</span></label>
+    <textarea id="x_text" rows="2" placeholder="e.g. Oil on floor near IMM-12"></textarea>
+    <label>Status <span class="hint">(optional)</span></label>
+    <div class="seg" id="xStatus" role="group">
+      <button type="button" class="tr-ok" data-xst="ok" aria-pressed="false">OK</button>
+      <button type="button" class="tr-ng" data-xst="ng" aria-pressed="false">Not OK</button>
+    </div>
+    <details id="xMore" class="more">
+      <summary>Action / owner / due date (optional)</summary>
+      <label for="x_action">Action</label><input id="x_action" type="text">
+      <div class="row">
+        <div><label for="x_owner">Owner</label><input id="x_owner" type="text" placeholder="Name / dept"></div>
+        <div><label for="x_due">Due date</label><input id="x_due" type="date"></div>
+      </div>
+    </details>
+    <div class="err" id="xErr"></div>
+  </div>
+  <div class="d-foot">
+    <button type="button" class="btn-secondary" id="xCancel">Cancel</button>
+    <button type="button" class="btn-primary" id="xSave">Save</button>
+  </div>
+</dialog>
 
 <dialog id="fDialog">
   <form method="dialog" id="fForm">
@@ -323,8 +421,9 @@
 <div class="toast" id="toast"></div>
 <div class="busy hidden" id="busy">Working...</div>
 
-<script src="config.js?v=18"></script>
+<script src="config.js?v=19"></script>
 <script src="vendor/exceljs.min.js?v=4.4.0"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
+<script src="gemba.js?v=19"></script>
 </body>
 </html>

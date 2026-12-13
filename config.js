@@ -46,3 +46,21 @@ window.APP_CONFIG = {
     { name: "Tool Room",         floors: [] }
   ]
 };
+
+// =====================================================================
+// GEMBA WALK REPORT - areas and finding categories.
+// Users can also add their own areas on the phone.
+// =====================================================================
+window.APP_CONFIG.gemba = {
+  reportTitle: "Gemba Walk Report",
+  areas: [
+    "B-15 IMM (Ground Floor)", "B-15 Assembly Floor", "B-15 WIP Store",
+    "B-17 IMM", "B-05 IMM / Ground Floor", "B-05 Assembly Floor", "Platinum Assembly",
+    "ABS Plating Plant", "CNC Machining", "Brass Die Casting", "Polishing & Finishing",
+    "Tool Room / Mould Maintenance", "Metal Shed", "Raw Material Store", "FG Warehouse",
+    "Utility (Compressor, Chiller, Generator, Substation)", "ETP / Waste Area", "Office / Common Area"
+  ],
+  // Categories shown as chips when adding a finding ("Other" is added automatically).
+  categories: ["Safety", "Quality", "5S & Housekeeping", "Machine & Equipment", "Material & WIP",
+    "Manpower", "Waste (Muda)", "Visual Management"]
+};

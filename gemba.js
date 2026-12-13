@@ -1,0 +1,351 @@
+/* Gemba Walk Report - second report on the same page. Runs on the phone, no server.
+   Simple entry: pick the area once, then for each finding: photo + category + short text (+ optional OK / Not OK).
+   Time is stamped automatically. Uses the shared helpers from app.js (window.NDR_UI). */
+(function () {
+  "use strict";
+  const CFG = window.APP_CONFIG, G = CFG.gemba, UI = window.NDR_UI;
+  const $ = (id) => document.getElementById(id);
+  const { toast, ask, busy, compress, esc } = UI;
+
+  // ---------------- Switch between the two reports ----------------
+  const VIEWS = {
+    duty:  { title: "Control Duty Report", sub: "Night surveillance · Safety · Security · Housekeeping" },
+    gemba: { title: "Gemba Walk Report",   sub: "Any area · Photo + finding · Auto time" }
+  };
+  function showView(v) {
+    if (!VIEWS[v]) v = "duty";
+    $("hTitle").textContent = VIEWS[v].title; $("hSub").textContent = VIEWS[v].sub;
+    document.title = VIEWS[v].title;
+    for (const id of ["cdMain", "cdBottom"]) $(id).classList.toggle("hidden", v !== "duty");
+    for (const id of ["gwMain", "gwBottom"]) $(id).classList.toggle("hidden", v !== "gemba");
+    for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-selected", b.dataset.view === v);
+    if (v === "gemba" && !gw.walker) { gw.walker = profileName(); $("gw_walker").value = gw.walker; }
+    window.scrollTo(0, 0);
+  }
+  $("tabs").addEventListener("click", (e) => {
+    e.stopPropagation(); // tab taps do not count toward the 5-tap credit on the header
+    const b = e.target.closest("[data-view]"); if (!b) return;
+    location.hash = b.dataset.view === "gemba" ? "gemba" : "";
+    showView(b.dataset.view);
+  });
+  window.addEventListener("hashchange", () => showView(location.hash === "#gemba" ? "gemba" : "duty"));
+
+  // ---------------- Storage ----------------
+  const KEY = "gemba-draft", BACKUP = "gemba-previous";
+  function idb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("night-duty-report", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function dbGet(k) {
+    const db = await idb();
+    return new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  }
+  async function dbPut(k, v) {
+    const db = await idb();
+    return new Promise((res, rej) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k);
+      tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  }
+  const ls = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* blocked */ } }
+  };
+  const own = Object.assign({ areas: [] }, ls.get("gw-custom", {})); // areas the user added on this phone
+  const saveOwn = () => ls.set("gw-custom", own);
+
+  // ---------------- State ----------------
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+  const hhmm = (ms) => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  function profileName() {
+    const p = ls.get("ndr-profile", null);
+    if (!p || !p.name) return ls.get("ndr-officer", "");
+    return p.designation ? `${p.name} (${p.designation})` : p.name;
+  }
+  function blank() {
+    return { walker: profileName(), date: today(), area: "", zone: "",
+      findings: [], // { id, at (ms), cat, text, status: ""|"ok"|"ng", action, owner, due, photos: [] }
+      changedAt: 0, exportedAt: 0 };
+  }
+  let gw = blank(), t = null;
+  function save(now) {
+    gw.changedAt = Date.now(); clearTimeout(t); $("gwStatus").textContent = "Saving...";
+    t = setTimeout(async () => {
+      try { await dbPut(KEY, gw); $("gwStatus").textContent = "Auto-saved " + new Date().toLocaleTimeString(); }
+      catch (e) { $("gwStatus").textContent = "Save failed: " + e.message; }
+    }, now ? 0 : 300);
+  }
+
+  // ---------------- Walk details: name + area chips ----------------
+  const areas = () => [...G.areas, ...own.areas];
+  function renderAreas() {
+    const list = areas(); if (gw.area && !list.includes(gw.area)) list.push(gw.area);
+    $("gwAreas").innerHTML = list.map((a) =>
+      `<button type="button" class="pick" data-area="${esc(a)}" aria-pressed="${a === gw.area}">${esc(a)}</button>`).join("") +
+      '<button type="button" class="chip add" id="gwAreaNew">+ New area</button>';
+  }
+  $("gwAreas").addEventListener("click", (e) => {
+    if (e.target.id === "gwAreaNew") { $("gwAreaAdd").classList.remove("hidden"); $("gwAreaIn").focus(); return; }
+    const b = e.target.closest("[data-area]"); if (!b) return;
+    gw.area = b.dataset.area; renderAreas(); save(true);
+  });
+  function addArea() {
+    const v = $("gwAreaIn").value.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!v) return toast("Enter an area name.");
+    const hit = areas().find((a) => a.toLowerCase() === v.toLowerCase());
+    if (!hit) { own.areas.push(v); saveOwn(); }
+    gw.area = hit || v; $("gwAreaIn").value = ""; $("gwAreaAdd").classList.add("hidden");
+    renderAreas(); save(true); toast("Area added on this phone");
+  }
+  $("gwAreaOk").addEventListener("click", addArea);
+  $("gwAreaIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addArea(); } });
+  $("gwAreaNo").addEventListener("click", () => $("gwAreaAdd").classList.add("hidden"));
+  for (const k of ["walker", "zone"]) $("gw_" + k).addEventListener("input", () => { gw[k] = $("gw_" + k).value; save(); });
+
+  // ---------------- Findings list (grouped by category) ----------------
+  const CATS = [...G.categories, "Other"];
+  const catOrder = (c) => { const i = CATS.indexOf(c); return i < 0 ? 99 : i; };
+  const sorted = () => gw.findings.map((f, i) => ({ f, i }))
+    .sort((a, b) => catOrder(a.f.cat) - catOrder(b.f.cat) || a.f.at - b.f.at || a.i - b.i).map((x) => x.f);
+  const ST = { ok: "OK", ng: "Not OK" };
+  function renderList() {
+    const n = gw.findings.length, ng = gw.findings.filter((f) => f.status === "ng").length;
+    $("gwCount").textContent = n ? `${n} finding${n === 1 ? "" : "s"}${ng ? ` · ${ng} Not OK` : ""}` : "";
+    if (!n) { $("gwList").innerHTML = '<div class="empty">No findings yet.<br>Tap <b>+ Add Finding</b>, take a photo, pick a category and write a line.</div>'; return; }
+    let html = "", last = null;
+    for (const f of sorted()) {
+      if (f.cat !== last) { html += `<div class="group-title">${esc(f.cat)}</div>`; last = f.cat; }
+      html += `<div class="card finding" style="margin-bottom:8px">
+        <div class="body">
+          <div class="floor">${hhmm(f.at)}${f.status ? ` · <span class="st st-${f.status}">${ST[f.status]}</span>` : ""}</div>
+          <div class="text">${esc(f.text)}</div>
+          ${f.action || f.owner || f.due ? `<div class="muted sm">${[f.action && "Action: " + esc(f.action), f.owner && "Owner: " + esc(f.owner), f.due && "Due: " + esc(f.due)].filter(Boolean).join(" · ")}</div>` : ""}
+          <div class="thumbs">${f.photos.map((p) => `<div class="t"><img src="${p.data}" alt=""></div>`).join("")}</div>
+        </div>
+        <div class="actions"><button class="btn-secondary" data-ed="${f.id}">Edit</button>
+          <button class="btn-ghost" data-del="${f.id}">Delete</button></div></div>`;
+    }
+    $("gwList").innerHTML = html;
+  }
+  $("gwList").addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-ed]"), del = e.target.closest("[data-del]");
+    if (ed) openF(ed.dataset.ed);
+    if (del && await ask({ title: "Delete this finding?", message: "Its photos will also be removed.", ok: "Delete", danger: true })) {
+      gw.findings = gw.findings.filter((x) => x.id !== del.dataset.del); renderList(); save(true); toast("Finding deleted");
+    }
+  });
+
+  // ---------------- Add / edit finding: photo -> category -> text ----------------
+  let ex = null, exSnap = "";
+  const snap = () => JSON.stringify([ex.cat, ex.status, $("x_text").value.trim(), ex.photos.length]);
+  function openF(id) {
+    const src = gw.findings.find((x) => x.id === id);
+    const lastCat = gw.findings.length ? gw.findings[gw.findings.length - 1].cat : "";
+    ex = src ? { ...src, photos: [...src.photos] } : { id: null, at: 0, cat: lastCat, text: "", status: "", action: "", owner: "", due: "", photos: [] };
+    $("xTitle").textContent = src ? `Edit Finding · ${hhmm(src.at)}` : "Add Finding";
+    for (const f of ["text", "action", "owner", "due"]) $("x_" + f).value = ex[f] || "";
+    $("xMore").open = !!(ex.action || ex.owner || ex.due);
+    $("xErr").textContent = ""; paintF(); $("xDialog").showModal(); exSnap = snap();
+  }
+  function paintF() {
+    $("xCats").innerHTML = CATS.map((c) => `<button type="button" class="pick" data-xcat="${esc(c)}" aria-pressed="${c === ex.cat}">${esc(c)}</button>`).join("");
+    for (const b of document.querySelectorAll("[data-xst]")) b.setAttribute("aria-pressed", b.dataset.xst === ex.status);
+    $("xThumbs").innerHTML = ex.photos.map((p, i) => `<div class="t"><img src="${p.data}" alt=""><button type="button" class="x" data-xrm="${i}">×</button></div>`).join("");
+  }
+  $("xCats").addEventListener("click", (e) => { const b = e.target.closest("[data-xcat]"); if (b) { ex.cat = b.dataset.xcat; paintF(); } });
+  $("xStatus").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-xst]"); if (!b) return;
+    ex.status = ex.status === b.dataset.xst ? "" : b.dataset.xst; paintF(); // tap again to clear
+  });
+  $("xThumbs").addEventListener("click", (e) => { const b = e.target.closest("[data-xrm]"); if (b) { ex.photos.splice(+b.dataset.xrm, 1); paintF(); } });
+  $("gwAddF").addEventListener("click", () => {
+    if (!gw.area) { toast("Select the area first."); $("gwAreas").scrollIntoView({ block: "center" }); return; }
+    openF(null);
+  });
+  $("xCam").addEventListener("click", () => $("gwCam").click());
+  $("xGal").addEventListener("click", () => $("gwGal").click());
+  for (const id of ["gwCam", "gwGal"]) {
+    $(id).addEventListener("change", async (e) => {
+      const files = [...e.target.files]; e.target.value = ""; if (!files.length || !ex) return;
+      busy(true, "Processing photos...");
+      try { for (const f of files) ex.photos.push(await compress(f)); } catch (err) { $("xErr").textContent = "Could not read a photo: " + err.message; }
+      busy(false); paintF();
+    });
+  }
+  async function closeF() {
+    if (snap() !== exSnap && !(await ask({ title: "Discard this finding?", message: "Text and photos you entered will be lost.", ok: "Discard", danger: true }))) return;
+    $("xDialog").close();
+  }
+  $("xCancel").addEventListener("click", closeF);
+  $("xDialog").addEventListener("cancel", (e) => { e.preventDefault(); closeF(); });
+  $("xSave").addEventListener("click", async () => {
+    for (const f of ["text", "action", "owner", "due"]) ex[f] = $("x_" + f).value.trim();
+    if (!ex.cat) return ($("xErr").textContent = "Pick a category.");
+    if (!ex.text) return ($("xErr").textContent = "Write the finding (one line is enough).");
+    if (!ex.photos.length && !(await ask({ title: "No photo added", message: "Save this finding without a photo?", ok: "Save anyway" }))) return;
+    if (ex.id) gw.findings[gw.findings.findIndex((x) => x.id === ex.id)] = ex;
+    else { ex.id = uid(); ex.at = Date.now(); gw.findings.push(ex); } // time stamped automatically
+    $("xDialog").close(); renderList(); save(true); toast("Finding saved");
+  });
+
+  // ---------------- Excel: grouped by category, one row per finding with photos ----------------
+  function fmtDate(iso) {
+    if (!iso) return "-";
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  function validate() {
+    if (!gw.walker.trim()) return "Enter who did the walk.";
+    if (!gw.area) return "Select the area.";
+    if (!gw.findings.length) return "Add at least one finding.";
+    return null;
+  }
+  async function buildWorkbook() {
+    const wb = new ExcelJS.Workbook(); wb.creator = gw.walker; wb.created = new Date();
+    const ws = wb.addWorksheet("Gemba Walk", {
+      pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
+        margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } },
+      views: [{ showGridLines: false }]
+    });
+    const per = Math.max(1, CFG.photosPerRow | 0), photoW = per >= 3 ? 16 : 22;
+    const cols = [5, 8, 9, 34]; for (let i = 0; i < per; i++) cols.push(photoW);
+    ws.columns = cols.map((w) => ({ width: w }));
+    const last = cols.length, navy = "FF1F4E79";
+    const thin = { style: "thin", color: { argb: "FF9AA5B1" } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+    const fill = (c) => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } });
+    let r = 1;
+    if (CFG.companyName) { ws.mergeCells(r, 1, r, last); Object.assign(ws.getCell(r, 1), { value: CFG.companyName, font: { bold: true, size: 12 }, alignment: { horizontal: "center" } }); r++; }
+    ws.mergeCells(r, 1, r, last);
+    Object.assign(ws.getCell(r, 1), { value: G.reportTitle, font: { bold: true, size: 14, color: { argb: "FFFFFFFF" } }, fill: fill(navy),
+      alignment: { horizontal: "center", vertical: "middle" } });
+    ws.getRow(r).height = 24; r++;
+
+    const fs = sorted(), ok = fs.filter((f) => f.status === "ok").length, ng = fs.filter((f) => f.status === "ng").length;
+    const times = fs.map((f) => f.at).sort((a, b) => a - b);
+    const info = [
+      ["Walked By:", gw.walker.trim(), "Date:", `${fmtDate(gw.date)} · ${hhmm(times[0])}–${hhmm(times[times.length - 1])}`],
+      ["Area:", gw.area + (gw.zone.trim() ? " · " + gw.zone.trim() : ""), "Summary:",
+        `${fs.length} findings${ng ? `, ${ng} Not OK` : ""}${ok ? `, ${ok} OK` : ""}`]
+    ];
+    for (const [l1, v1, l2, v2] of info) {
+      ws.mergeCells(r, 1, r, 2); ws.mergeCells(r, 3, r, 4); ws.mergeCells(r, 6, r, last);
+      ws.getCell(r, 1).value = l1; ws.getCell(r, 3).value = v1; ws.getCell(r, 5).value = l2; ws.getCell(r, 6).value = v2;
+      for (let c = 1; c <= last; c++) { const cell = ws.getCell(r, c); cell.border = box; cell.alignment = { vertical: "middle", wrapText: true }; }
+      ws.getCell(r, 1).font = { bold: true }; ws.getCell(r, 5).font = { bold: true };
+      ws.getRow(r).height = 22; r++;
+    }
+    r++;
+    ["SL", "Time", "Status", "Finding"].forEach((h, i) => (ws.getCell(r, i + 1).value = h));
+    ws.mergeCells(r, 5, r, last); ws.getCell(r, 5).value = "Photos";
+    for (let c = 1; c <= last; c++) Object.assign(ws.getCell(r, c), { border: box, font: { bold: true, color: { argb: "FFFFFFFF" } },
+      fill: fill("FF2E75B6"), alignment: { horizontal: "center", vertical: "middle" } });
+    ws.getRow(r).height = 20; ws.pageSetup.printTitlesRow = `${r}:${r}`; r++;
+
+    const ROW_PT = 82, rowPx = ROW_PT * 4 / 3, colPx = Math.floor(photoW * 7 + 5), bw = colPx - 8, bh = rowPx - 8;
+    let sl = 0, cat = null;
+    for (const f of fs) {
+      if (f.cat !== cat) { // category band
+        cat = f.cat; ws.mergeCells(r, 1, r, last);
+        Object.assign(ws.getCell(r, 1), { value: cat, font: { bold: true, color: { argb: navy } }, fill: fill("FFDCE6F2"), border: box });
+        ws.getRow(r).height = 20; r++;
+      }
+      const n = Math.max(1, Math.ceil(f.photos.length / per)), r0 = r, r1 = r + n - 1;
+      for (let rr = r0; rr <= r1; rr++) {
+        ws.getRow(rr).height = f.photos.length ? ROW_PT : 32;
+        for (let c = 1; c <= last; c++) ws.getCell(rr, c).border = box;
+      }
+      const extra = [f.action && "Action: " + f.action, f.owner && "Owner: " + f.owner, f.due && "Due: " + fmtDate(f.due)].filter(Boolean).join("\n");
+      [++sl, hhmm(f.at), ST[f.status] || "-", f.text + (extra ? "\n" + extra : "")].forEach((v, j) => {
+        if (n > 1) ws.mergeCells(r0, j + 1, r1, j + 1);
+        Object.assign(ws.getCell(r0, j + 1), { value: v, alignment: { vertical: "middle", wrapText: true, horizontal: j < 3 ? "center" : "left" } });
+      });
+      if (f.status === "ng") Object.assign(ws.getCell(r0, 3), { font: { bold: true, color: { argb: "FFC0392B" } }, fill: fill("FFFDECEA") });
+      if (f.status === "ok") ws.getCell(r0, 3).font = { bold: true, color: { argb: "FF1E7E34" } };
+      f.photos.forEach((p, k) => {
+        const rr = r0 + Math.floor(k / per), cc = 5 + (k % per), sc = Math.min(bw / p.w, bh / p.h), w = p.w * sc, h = p.h * sc;
+        ws.addImage(wb.addImage({ base64: p.data, extension: "jpeg" }), {
+          tl: { col: cc - 1 + (colPx - w) / 2 / colPx, row: rr - 1 + (rowPx - h) / 2 / rowPx }, ext: { width: w, height: h }, editAs: "oneCell" });
+      });
+      r = r1 + 1;
+    }
+    r++;
+    ws.mergeCells(r, 1, r, last);
+    Object.assign(ws.getCell(r, 1), { value: `Report created ${new Date().toLocaleString("en-GB")}`, font: { italic: true, size: 9, color: { argb: "FF667085" } } });
+
+    const buf = await wb.xlsx.writeBuffer();
+    const safe = (s) => s.trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "_").slice(0, 25);
+    const name = `Gemba_Walk_${gw.date}_${safe(gw.area) || "Area"}.xlsx`;
+    return new File([buf], name, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  async function makeFile() {
+    const err = validate(); if (err) { toast(err, 3500); return null; }
+    busy(true, "Generating Excel...");
+    try { return await buildWorkbook(); } catch (e) { toast("Excel generation failed: " + e.message, 5000); return null; } finally { busy(false); }
+  }
+  function markExported() { gw.exportedAt = Date.now(); dbPut(KEY, gw).catch(() => {}); }
+  function download(file) {
+    markExported();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  $("gwDl").addEventListener("click", async () => { const f = await makeFile(); if (f) { download(f); toast("Saved: " + f.name); } });
+  async function share(via) {
+    const file = await makeFile(); if (!file) return;
+    const subject = `Gemba Walk Report - ${gw.area} - ${fmtDate(gw.date)} - ${gw.walker.trim()}`;
+    const body = `${subject}\n${gw.findings.length} findings. Excel report attached.`;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      toast(via === "mail" ? "Select Gmail / Outlook / Mail" : "Select WhatsApp", 3000);
+      try { await navigator.share({ files: [file], title: subject, text: via === "mail" ? body : subject }); markExported(); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    download(file);
+    if (via === "mail") { location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; toast("File downloaded. Attach it to the email.", 5000); }
+    else toast("File downloaded. Attach it in WhatsApp.", 5000);
+  }
+  $("gwWa").addEventListener("click", () => share("wa"));
+  $("gwMail").addEventListener("click", () => share("mail"));
+
+  // ---------------- New walk / restore ----------------
+  $("gwNew").addEventListener("click", async () => {
+    const sent = gw.exportedAt && gw.exportedAt >= gw.changedAt;
+    if (!(await ask({ title: "Start a new Gemba walk?", ok: "Continue", danger: true,
+      message: sent ? "The current walk was shared / downloaded after the last change."
+        : '<span class="warn">⚠ This walk has NOT been shared or downloaded since the last change.</span>' }))) return;
+    if (!(await ask({ title: "Confirm clear", ok: "Clear walk", danger: true, phrase: "CLEAR",
+      message: "Type the word below. The cleared walk is kept as a backup and can be restored." }))) return;
+    try { await dbPut(BACKUP, gw); } catch (e) { /* ignore */ }
+    gw = blank(); paint(); save(true); refreshRestore(); toast("New walk started");
+  });
+  async function refreshRestore() {
+    let p = null; try { p = await dbGet(BACKUP); } catch (e) { /* none */ }
+    const okp = !!(p && p.findings && p.findings.length);
+    $("gwRestore").classList.toggle("hidden", !okp); return okp ? p : null;
+  }
+  $("gwRestore").addEventListener("click", async () => {
+    const p = await refreshRestore(); if (!p) return;
+    if (!(await ask({ title: "Restore previous walk?", ok: "Restore",
+      message: `Backup: <b>${esc(p.area || "-")}</b>, ${esc(p.date)}, ${p.findings.length} finding(s). The current walk goes into the backup slot.` }))) return;
+    const cur = gw; gw = Object.assign(blank(), p);
+    try { await dbPut(BACKUP, cur); } catch (e) { /* ignore */ }
+    paint(); save(true); toast("Previous walk restored");
+  });
+
+  function paint() { $("gw_walker").value = gw.walker; $("gw_zone").value = gw.zone; renderAreas(); renderList(); }
+
+  // ---------------- Boot ----------------
+  (async () => {
+    try {
+      const d = await dbGet(KEY);
+      if (d) gw = Object.assign(blank(), d, { findings: Array.isArray(d.findings) ? d.findings : [] }); // older drafts had no findings list
+      await refreshRestore();
+    } catch (e) { /* no storage */ }
+    paint();
+  })();
+  showView(location.hash === "#gemba" ? "gemba" : "duty");
+
+  window.__gw = { get state() { return gw; }, buildWorkbook, showView };
+})();
