@@ -1,7 +1,7 @@
 // Offline cache. When any app file changes: bump CACHE_VERSION here and the ?v= numbers in index.html.
-const CACHE_VERSION = "ndr-v25";
-const FILES = ["./", "index.html", "app.js?v=25", "config.js?v=25", "vendor/exceljs.min.js?v=4.4.0",
-  "media.js?v=25", "log.js?v=25", "gemba.js?v=25", "owner.js?v=25", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/creator.jpg"];
+const CACHE_VERSION = "ndr-v26";
+const FILES = ["./", "index.html", "app.js?v=26", "config.js?v=26", "vendor/exceljs.min.js?v=4.4.0",
+  "media.js?v=26", "log.js?v=26", "gemba.js?v=26", "owner.js?v=26", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/creator.jpg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE_VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
