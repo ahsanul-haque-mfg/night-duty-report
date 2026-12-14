@@ -268,6 +268,7 @@ function login_(id, pin, newpin) {
   keep.push(hash_(sid) + '|' + (Date.now() + SESSION_DAYS * 864e5));
   usersSheet_().getRange(u.row, U.sess).setValue(keep.join(' '));
   touch_(u);
+  logEvent_(u, 'Sign-in', 'Signed in', 0, '');
   var out = me_(u); out.sid = sid; return out;
 }
 function changePin_(u, pin, newpin) {
@@ -399,6 +400,15 @@ function addUsage_(u, rows) {
   sh.getRange(start, 1, out.length, out[0].length).setValues(out);
 }
 
+// One usage row written by the script itself (sign-in, owner follow-up), so the Usage Log shows
+// how many people use the system and what they do, not only report downloads. Never stops the main work.
+function logEvent_(u, module, action, items, remarks) {
+  try {
+    addUsage_(u, [{ at: new Date().toISOString(), tool: 'Factory Report Page', module: module, mode: 'Script',
+      area: u.area || '', action: action, items: items, remarks: remarks }]);
+  } catch (e) {}
+}
+
 // Gemba Findings: ID | Date-Time | Area | Category | Finding | Photo / Video | Walked By | Report File |
 //   Owner | Action / Feedback | Due Date | Status | Closed Date | Closure Remark | Days Open |
 //   Owner ID | Forward Log | After Photo / Video | Before Photo (small) | Business Unit
@@ -479,6 +489,7 @@ function feedback_(u, rows) {
   rows.forEach(function (f) {
     var r = byId[txt_(f.id)]; if (!r) return;
     if (r.ownerId !== u.id && !u.admin) return;
+    logEvent_(u, 'Owner follow-up', f.to ? 'Forwarded' : f.status === 'Closed' ? 'Closed finding' : 'Action written', 1, txt_(f.id));
     if (f.to) {
       var t = findUser_(f.to); if (!t || !t.active || !scope_(u, t)) return;
       var log = (r.forwards ? r.forwards + '\n' : '') + stamp_() + ' ' + (u.name || u.id) + ' > ' + (t.name || t.id) +
